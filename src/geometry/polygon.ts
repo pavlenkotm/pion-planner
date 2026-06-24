@@ -1,0 +1,151 @@
+// Операции над полигонами: выпуклая оболочка, проверки пересечения и вложенности.
+// Оболочки оборудования и зон падения всегда выпуклые, поэтому для проверки
+// перекрытия применяется теорема о разделяющей оси (SAT) — быстро и точно.
+// автор: pavlenkotm
+
+import type { Point } from './types';
+
+const EPS = 1e-6;
+
+function cross(o: Point, a: Point, b: Point): number {
+  return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+}
+
+// Выпуклая оболочка набора точек (алгоритм Эндрю, monotone chain).
+// Результат — против часовой стрелки, без повторяющейся замыкающей точки.
+export function convexHull(input: Point[]): Point[] {
+  const pts = input
+    .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
+    .slice()
+    .sort((a, b) => (a.x === b.x ? a.y - b.y : a.x - b.x));
+  const n = pts.length;
+  if (n < 3) return dedupe(pts);
+
+  const lower: Point[] = [];
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+      lower.pop();
+    }
+    lower.push(p);
+  }
+  const upper: Point[] = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const p = pts[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+      upper.pop();
+    }
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  const hull = lower.concat(upper);
+  return hull.length >= 3 ? hull : dedupe(pts);
+}
+
+function dedupe(pts: Point[]): Point[] {
+  const out: Point[] = [];
+  for (const p of pts) {
+    if (!out.some((q) => Math.abs(q.x - p.x) < EPS && Math.abs(q.y - p.y) < EPS)) out.push(p);
+  }
+  return out;
+}
+
+// Проекция полигона на ось n; возвращает [min, max].
+function project(poly: Point[], nx: number, ny: number): [number, number] {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const p of poly) {
+    const d = p.x * nx + p.y * ny;
+    if (d < min) min = d;
+    if (d > max) max = d;
+  }
+  return [min, max];
+}
+
+// Перекрываются ли два ВЫПУКЛЫХ полигона (касание краями не считается перекрытием).
+export function convexOverlap(a: Point[], b: Point[]): boolean {
+  if (a.length < 3 || b.length < 3) return false;
+  for (const poly of [a, b]) {
+    for (let i = 0; i < poly.length; i++) {
+      const p1 = poly[i];
+      const p2 = poly[(i + 1) % poly.length];
+      // нормаль к ребру
+      const nx = -(p2.y - p1.y);
+      const ny = p2.x - p1.x;
+      const len = Math.hypot(nx, ny);
+      if (len < EPS) continue;
+      const [amin, amax] = project(a, nx / len, ny / len);
+      const [bmin, bmax] = project(b, nx / len, ny / len);
+      // нашлась разделяющая ось — полигоны не перекрываются
+      if (amax <= bmin + EPS || bmax <= amin + EPS) return false;
+    }
+  }
+  return true;
+}
+
+// Точка внутри произвольного (в т.ч. невыпуклого) полигона — алгоритм трассировки луча
+// с полуоткрытым правилом для рёбер (корректно считает вершины). Точки ровно на границе
+// классифицируются детерминированно, но без гарантии «внутри»; для контроля выхода за
+// контур площадки этого достаточно (координаты целые в мм, попадание точно на ребро
+// практически не встречается).
+export function pointInPolygon(pt: Point, poly: Point[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    const intersect =
+      a.y > pt.y !== b.y > pt.y &&
+      pt.x < ((b.x - a.x) * (pt.y - a.y)) / (b.y - a.y) + a.x;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function segIntersect(p1: Point, p2: Point, p3: Point, p4: Point): boolean {
+  const d1 = cross(p3, p4, p1);
+  const d2 = cross(p3, p4, p2);
+  const d3 = cross(p1, p2, p3);
+  const d4 = cross(p1, p2, p4);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+    return true;
+  }
+  return false;
+}
+
+// Полностью ли полигон inner лежит внутри произвольного полигона outer.
+// Используется для проверки, что оборудование не вышло за контур площадки.
+export function polygonInsidePolygon(inner: Point[], outer: Point[]): boolean {
+  for (const p of inner) {
+    if (!pointInPolygon(p, outer)) return false;
+  }
+  for (let i = 0; i < inner.length; i++) {
+    const a = inner[i];
+    const b = inner[(i + 1) % inner.length];
+    for (let j = 0; j < outer.length; j++) {
+      const c = outer[j];
+      const d = outer[(j + 1) % outer.length];
+      if (segIntersect(a, b, c, d)) return false;
+    }
+  }
+  return true;
+}
+
+export function polygonArea(poly: Point[]): number {
+  let area = 0;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    area += (poly[j].x + poly[i].x) * (poly[j].y - poly[i].y);
+  }
+  return Math.abs(area) / 2;
+}
+
+// Поворот точки на angle (градусы) вокруг начала координат и сдвиг на (tx, ty).
+export function transform(p: Point, angleDeg: number, tx: number, ty: number): Point {
+  const a = (angleDeg * Math.PI) / 180;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return { x: p.x * c - p.y * s + tx, y: p.x * s + p.y * c + ty };
+}
+
+export function transformAll(pts: Point[], angleDeg: number, tx: number, ty: number): Point[] {
+  return pts.map((p) => transform(p, angleDeg, tx, ty));
+}

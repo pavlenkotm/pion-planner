@@ -1,0 +1,144 @@
+// Верхняя панель инструментов: сетка, зоны, привязка, импорт контура, экспорт.
+// автор: pavlenkotm
+
+import type { Store } from '../state';
+import type { Scene } from '../render/scene';
+import { ICONS } from './icons';
+import { loadContourFromDxf } from '../render/contour';
+import { exportPng, exportPdf, saveDraft } from '../export';
+
+interface ToolbarRefs {
+  toolbar: HTMLElement;
+  store: Store;
+  scene: Scene;
+}
+
+function button(html: string, label: string, title: string): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.className = 'btn';
+  b.type = 'button';
+  b.title = title;
+  b.innerHTML = label ? `${html}<span>${label}</span>` : html;
+  if (!label) {
+    b.classList.add('btn--icon');
+    b.setAttribute('aria-label', title);
+  }
+  return b;
+}
+
+export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void {
+  toolbar.innerHTML = '';
+
+  // — отображение —
+  const gView = document.createElement('div');
+  gView.className = 'tool-group';
+  const grid = button(ICONS.grid, 'Сетка', 'Показать/скрыть сетку');
+  const zones = button(ICONS.zones, 'Зоны падения', 'Показать/скрыть пространства падения');
+  const snap = button(ICONS.magnet, 'Привязка', 'Привязка к сетке при перемещении');
+  gView.append(grid, zones, snap);
+
+  // — шаг сетки —
+  const gStep = document.createElement('div');
+  gStep.className = 'tool-group';
+  const stepLabel = document.createElement('span');
+  stepLabel.className = 'tool-group__label';
+  stepLabel.textContent = 'Шаг';
+  const seg = document.createElement('div');
+  seg.className = 'seg';
+  const step05 = document.createElement('button');
+  step05.className = 'seg__opt';
+  step05.textContent = '0,5 м';
+  const step1 = document.createElement('button');
+  step1.className = 'seg__opt';
+  step1.textContent = '1 м';
+  seg.append(step05, step1);
+  gStep.append(stepLabel, seg);
+
+  // — площадка —
+  const gPlot = document.createElement('div');
+  gPlot.className = 'tool-group';
+  const importBtn = button(ICONS.contour, 'Контур DXF', 'Загрузить контур площадки из DXF');
+  importBtn.classList.add('btn--primary');
+  gPlot.append(importBtn);
+
+  // — проект —
+  const gProj = document.createElement('div');
+  gProj.className = 'tool-group';
+  const save = button(ICONS.save, '', 'Сохранить проект');
+  const open = button(ICONS.open, '', 'Открыть проект');
+  const clear = button(ICONS.clear, '', 'Очистить площадку');
+  gProj.append(save, open, clear);
+
+  // — экспорт —
+  const gExp = document.createElement('div');
+  gExp.className = 'tool-group';
+  const png = button(ICONS.image, 'PNG', 'Экспорт в PNG');
+  const pdf = button(ICONS.pdf, 'PDF', 'Экспорт в PDF');
+  gExp.append(png, pdf);
+
+  toolbar.append(gView, gStep, gPlot, gProj, gExp);
+
+  // скрытые input[type=file]
+  const dxfInput = document.createElement('input');
+  dxfInput.type = 'file';
+  dxfInput.accept = '.dxf';
+  const projInput = document.createElement('input');
+  projInput.type = 'file';
+  projInput.accept = '.json';
+  toolbar.append(dxfInput, projInput);
+
+  // — обработчики —
+  grid.addEventListener('click', () => store.patchSettings({ showGrid: !store.settings.showGrid }));
+  zones.addEventListener('click', () => store.patchSettings({ showZones: !store.settings.showZones }));
+  snap.addEventListener('click', () => store.patchSettings({ snap: !store.settings.snap }));
+  step05.addEventListener('click', () => store.patchSettings({ gridStep: 0.5 }));
+  step1.addEventListener('click', () => store.patchSettings({ gridStep: 1 }));
+
+  importBtn.addEventListener('click', () => dxfInput.click());
+  dxfInput.addEventListener('change', async () => {
+    const file = dxfInput.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const outline = loadContourFromDxf(text);
+    if (outline) {
+      store.setPlot({ outline });
+      scene.drawPlot();
+      scene.fit();
+    } else {
+      window.alert('Не удалось распознать контур в этом DXF.');
+    }
+    dxfInput.value = '';
+  });
+
+  save.addEventListener('click', () => saveDraft(store));
+  open.addEventListener('click', () => projInput.click());
+  projInput.addEventListener('change', async () => {
+    const file = projInput.files?.[0];
+    if (!file) return;
+    try {
+      store.load(await file.text());
+      scene.drawPlot();
+      scene.fit();
+    } catch {
+      window.alert('Файл проекта повреждён.');
+    }
+    projInput.value = '';
+  });
+  clear.addEventListener('click', () => {
+    if (store.instances.length && window.confirm('Удалить всё оборудование с площадки?')) store.clearAll();
+  });
+
+  png.addEventListener('click', () => exportPng(scene));
+  pdf.addEventListener('click', () => exportPdf(scene));
+
+  // синхронизация состояния кнопок-переключателей
+  const refresh = (): void => {
+    grid.classList.toggle('btn--active', store.settings.showGrid);
+    zones.classList.toggle('btn--active', store.settings.showZones);
+    snap.classList.toggle('btn--active', store.settings.snap);
+    step05.classList.toggle('seg__opt--on', store.settings.gridStep === 0.5);
+    step1.classList.toggle('seg__opt--on', store.settings.gridStep === 1);
+  };
+  refresh();
+  return refresh;
+}

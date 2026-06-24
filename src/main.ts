@@ -1,0 +1,157 @@
+// Планировщик расстановки игрового оборудования ООО ПИОН.
+// Точка входа: собирает интерфейс и связывает модель, сцену и панели.
+// автор: pavlenkotm
+
+import './style.css';
+import { Store } from './state';
+import { loadDefs } from './model/loadDefs';
+import { Scene } from './render/scene';
+import { buildCatalog } from './ui/catalog';
+import { buildToolbar } from './ui/toolbar';
+import { PropertiesPanel } from './ui/properties';
+import { ICONS } from './ui/icons';
+import { hasConflict, type Evaluation } from './model/rules';
+
+const AUTOSAVE_KEY = 'pion-planner-autosave';
+
+const app = document.querySelector<HTMLDivElement>('#app')!;
+app.innerHTML = `
+  <div class="app-grid">
+    <header class="brand">
+      <div class="brand__mark">П</div>
+      <div>
+        <div class="brand__name">ПИОН</div>
+        <div class="brand__sub">Планировщик площадки</div>
+      </div>
+    </header>
+    <div class="toolbar" id="toolbar"></div>
+    <aside class="sidebar" id="catalog"></aside>
+    <section class="canvas-wrap" id="canvas-wrap">
+      <div id="stage"></div>
+      <div class="canvas-hint" id="hint">
+        <h2>Площадка пуста</h2>
+        <p>Добавьте оборудование из каталога слева или загрузите контур площадки из DXF.</p>
+      </div>
+      <div class="scale-bar" id="scale-bar"></div>
+      <div class="view-controls" id="view-controls"></div>
+      <div class="status" id="status"><span class="status__dot"></span><span id="status-text"></span></div>
+    </section>
+    <aside class="props" id="props"></aside>
+  </div>
+`;
+
+const store = new Store();
+store.setDefs(loadDefs());
+
+const stageEl = document.querySelector<HTMLDivElement>('#stage')!;
+const scene = new Scene(stageEl, store);
+
+const propsPanel = new PropertiesPanel(document.querySelector('#props')!, store);
+buildCatalog(document.querySelector('#catalog')!, store, scene);
+const refreshToolbar = buildToolbar({ toolbar: document.querySelector('#toolbar')!, store, scene });
+
+// контролы вида (зум/вписать)
+const vc = document.querySelector<HTMLDivElement>('#view-controls')!;
+const mkVc = (icon: string, title: string, fn: () => void): void => {
+  const b = document.createElement('button');
+  b.className = 'btn btn--icon';
+  b.title = title;
+  b.setAttribute('aria-label', title);
+  b.innerHTML = icon;
+  b.addEventListener('click', fn);
+  vc.appendChild(b);
+};
+mkVc(ICONS.plus, 'Приблизить', () => scene.zoomBy(1.2));
+mkVc(ICONS.minus, 'Отдалить', () => scene.zoomBy(1 / 1.2));
+mkVc(ICONS.fit, 'Вписать в экран', () => scene.fit());
+
+const hintEl = document.querySelector<HTMLDivElement>('#hint')!;
+const statusEl = document.querySelector<HTMLDivElement>('#status')!;
+const statusText = document.querySelector<HTMLSpanElement>('#status-text')!;
+const scaleBar = document.querySelector<HTMLDivElement>('#scale-bar')!;
+
+function updateStatus(evaluation: Evaluation): void {
+  let bad = 0;
+  for (const st of evaluation.values()) if (hasConflict(st)) bad += 1;
+  if (store.instances.length === 0) {
+    statusEl.className = 'status';
+    return;
+  }
+  if (bad > 0) {
+    statusEl.className = 'status status--show status--bad';
+    statusText.textContent = `Нарушений правил: ${bad}`;
+  } else {
+    statusEl.className = 'status status--show';
+    statusText.textContent = 'Все правила соблюдены';
+  }
+}
+
+function updateScaleBar(): void {
+  const step = store.settings.gridStep; // м
+  const px = step * 1000 * scene.getScale();
+  scaleBar.innerHTML = `<span>${step.toString().replace('.', ',')} м</span><span class="scale-bar__line" style="width:${Math.max(16, px)}px"></span>`;
+}
+
+// единая точка обновления подсветки/статуса (вызывается и при перетаскивании)
+scene.onConflicts = (evaluation) => {
+  updateStatus(evaluation);
+  propsPanel.render(evaluation);
+};
+
+function render(): void {
+  scene.sync();
+  refreshToolbar();
+  hintEl.style.display = store.instances.length === 0 && !store.plot ? 'block' : 'none';
+  updateScaleBar();
+  try {
+    localStorage.setItem(AUTOSAVE_KEY, store.serialize());
+  } catch {
+    /* приватный режим — пропускаем */
+  }
+}
+
+store.subscribe(render);
+
+// перетаскивание карточки на холст
+const wrap = document.querySelector<HTMLDivElement>('#canvas-wrap')!;
+wrap.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+});
+wrap.addEventListener('drop', (e) => {
+  e.preventDefault();
+  const id = e.dataTransfer?.getData('text/equipment-id');
+  if (!id) return;
+  const rect = wrap.getBoundingClientRect();
+  scene.placeAtScreen(id, e.clientX - rect.left, e.clientY - rect.top);
+});
+
+// горячие клавиши
+window.addEventListener('keydown', (e) => {
+  const tag = (document.activeElement?.tagName ?? '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea') return;
+  if (e.key === 'Escape') store.select(null);
+  if ((e.key === 'Delete' || e.key === 'Backspace') && store.selectedUid) {
+    e.preventDefault();
+    store.remove(store.selectedUid);
+  }
+});
+
+// восстановление автосохранения
+try {
+  const saved = localStorage.getItem(AUTOSAVE_KEY);
+  if (saved) {
+    store.load(saved);
+    scene.drawPlot();
+  }
+} catch {
+  /* нет доступа к localStorage */
+}
+
+render();
+scene.drawPlot();
+if (store.instances.length || store.plot) scene.fit();
+
+if (import.meta.env.DEV) {
+  (window as unknown as Record<string, unknown>).__pion = { store, scene };
+}
