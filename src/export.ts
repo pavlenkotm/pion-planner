@@ -7,6 +7,7 @@ import { jsPDF } from 'jspdf';
 import type { Scene } from './render/scene';
 import type { Store } from './state';
 import { computeStats, equipmentSpec } from './model/stats';
+import { evaluate, hasConflict } from './model/rules';
 import { buildLayoutDxf } from './dxfExport';
 
 function download(href: string, filename: string): void {
@@ -64,6 +65,10 @@ async function buildDocumentCanvas(scene: Scene, store: Store, withTable: boolea
   const img = await loadImage(cap.url);
   const stats = computeStats(store.instances, store.defsById, store.plot);
   const proj = store.project;
+  let violations = 0;
+  for (const st of evaluate(store.instances, store.defsById, store.plot).values()) {
+    if (hasConflict(st)) violations += 1;
+  }
 
   const c = document.createElement('canvas');
   c.width = PW;
@@ -88,6 +93,17 @@ async function buildDocumentCanvas(scene: Scene, store: Store, withTable: boolea
     hy += mm(4.6);
   }
   ctx.fillText(`Дата: ${dateLabel()}`, mm(10), hy);
+
+  // предупреждение о нарушениях зон безопасности
+  if (violations > 0) {
+    ctx.fillStyle = '#e4493b';
+    ctx.font = `700 ${mm(3.6)}px "Open Sans", Arial, sans-serif`;
+    ctx.fillText(
+      `Внимание: оборудование расставлено с нарушениями зон безопасности (${violations})`,
+      mm(10),
+      hy + mm(5.2),
+    );
+  }
 
   ctx.textAlign = 'right';
   let ay = mm(9);
