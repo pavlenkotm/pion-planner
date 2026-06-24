@@ -10,6 +10,11 @@ export interface Settings {
   snap: boolean;
 }
 
+export interface Project {
+  name: string;
+  object: string;
+}
+
 type Listener = () => void;
 
 export class Store {
@@ -18,6 +23,7 @@ export class Store {
   instances: Instance[] = [];
   selectedUid: string | null = null;
   plot: Plot | null = null;
+  project: Project = { name: '', object: '' };
   settings: Settings = { showGrid: true, gridStep: 1, showZones: true, snap: false };
 
   private seq = 0;
@@ -97,6 +103,11 @@ export class Store {
     this.emit();
   }
 
+  setProject(patch: Partial<Project>): void {
+    Object.assign(this.project, patch);
+    this.emit();
+  }
+
   patchSettings(patch: Partial<Settings>): void {
     Object.assign(this.settings, patch);
     this.emit();
@@ -111,6 +122,7 @@ export class Store {
   serialize(): string {
     return JSON.stringify({
       version: 1,
+      project: this.project,
       plot: this.plot,
       settings: this.settings,
       instances: this.instances.map(({ defId, x, y, rotation }) => ({ defId, x, y, rotation })),
@@ -126,6 +138,12 @@ export class Store {
     const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
     const validPoint = (p: unknown): p is { x: number; y: number } =>
       !!p && fin((p as { x: unknown }).x) && fin((p as { y: unknown }).y);
+
+    this.project = { name: '', object: '' };
+    if (data.project && typeof data.project === 'object') {
+      if (typeof data.project.name === 'string') this.project.name = data.project.name;
+      if (typeof data.project.object === 'string') this.project.object = data.project.object;
+    }
 
     this.plot = null;
     const outline = data?.plot?.outline;

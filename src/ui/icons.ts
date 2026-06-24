@@ -21,4 +21,6 @@ export const ICONS: Record<string, string> = {
   clear: ic('<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>'),
   rotate: ic('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v4h-4"/>'),
   contour: ic('<path d="M4 7l4-3 6 2 6 3-2 9-7 1-7-2z"/>'),
+  folder: ic('<path d="M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>'),
+  cad: ic('<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 9h18M9 3v18"/><circle cx="15" cy="15" r="2.5"/>'),
 };

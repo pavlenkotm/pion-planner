@@ -82,16 +82,16 @@ export function evaluate(
         }
       }
 
-      // правило 5: строгая ЗП должна быть свободна и от тел другого оборудования.
-      // Подсвечиваем и нарушителя (тело), и зону-владельца.
+      // правило 5: ЛЮБАЯ зона падения должна быть свободна от тел другого
+      // оборудования. Подсвечиваем и нарушителя (тело), и зону-владельца.
       for (const z of a.zones) {
-        if (isStrictZone(z.kind) && regionsOverlap(z.rings, b.body)) {
+        if (regionsOverlap(z.rings, b.body)) {
           sb.bodyInZone = true;
           sa.zoneConflicts.add(z.kind);
         }
       }
       for (const z of b.zones) {
-        if (isStrictZone(z.kind) && regionsOverlap(z.rings, a.body)) {
+        if (regionsOverlap(z.rings, a.body)) {
           sa.bodyInZone = true;
           sb.zoneConflicts.add(z.kind);
         }

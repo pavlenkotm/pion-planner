@@ -7,6 +7,7 @@ import type { Store } from '../state';
 import type { Instance } from '../model/types';
 import type { Point } from '../geometry/types';
 import { evaluate, placeRegions, type Evaluation } from '../model/rules';
+import { transformAll } from '../geometry/polygon';
 import { buildInstanceGroup, styleInstance } from './equipmentNode';
 import { COLORS } from './theme';
 
@@ -229,10 +230,12 @@ export class Scene {
     for (const inst of this.store.instances) {
       const def = this.store.defsById.get(inst.defId);
       if (!def) continue;
-      // точный габарит по телу и реальным зонам падения (с учётом поворота)
+      // точный габарит по телу и видимым зонам падения (с учётом поворота)
       const placed = placeRegions(inst, def);
       for (const ring of placed.body) ring.forEach(grow);
-      for (const z of placed.zones) for (const ring of z.rings) ring.forEach(grow);
+      for (const dz of def.displayZones) {
+        for (const ring of dz.rings) transformAll(ring, inst.rotation, inst.x, inst.y).forEach(grow);
+      }
     }
     return any ? b : null;
   }
@@ -402,8 +405,9 @@ export class Scene {
     return this.stage;
   }
 
-  // снимок содержимого площадки (UI скрыт) для экспорта
-  capture(pixelRatio = 2): { url: string; width: number; height: number } {
+  // снимок содержимого площадки (UI скрыт) для экспорта.
+  // mmPerPx — сколько миллиметров приходится на один пиксель снимка (для линейки).
+  capture(pixelRatio = 2): { url: string; width: number; height: number; mmPerPx: number } {
     const rect = this.exportRect() ?? {
       x: 0,
       y: 0,
@@ -422,7 +426,7 @@ export class Scene {
     });
     this.transformer.visible(trVisible);
     this.uiLayer.batchDraw();
-    return { url, width: rect.width, height: rect.height };
+    return { url, width: rect.width, height: rect.height, mmPerPx: 1 / (this.stage.scaleX() * pixelRatio) };
   }
 
   // прямоугольник содержимого в координатах сцены (для экспорта)

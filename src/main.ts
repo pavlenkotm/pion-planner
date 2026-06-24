@@ -9,8 +9,10 @@ import { Scene } from './render/scene';
 import { buildCatalog } from './ui/catalog';
 import { buildToolbar } from './ui/toolbar';
 import { PropertiesPanel } from './ui/properties';
+import { openProjectDialog } from './ui/projectDialog';
 import { ICONS } from './ui/icons';
 import { hasConflict, type Evaluation } from './model/rules';
+import { computeStats } from './model/stats';
 
 const AUTOSAVE_KEY = 'pion-planner-autosave';
 
@@ -25,7 +27,10 @@ app.innerHTML = `
       </div>
     </header>
     <div class="toolbar" id="toolbar"></div>
-    <aside class="sidebar" id="catalog"></aside>
+    <aside class="sidebar">
+      <div id="summary"></div>
+      <div id="catalog"></div>
+    </aside>
     <section class="canvas-wrap" id="canvas-wrap">
       <div id="stage"></div>
       <div class="canvas-hint" id="hint">
@@ -98,9 +103,57 @@ scene.onConflicts = (evaluation) => {
   propsPanel.render(evaluation);
 };
 
+const summaryEl = document.querySelector<HTMLDivElement>('#summary')!;
+function renderSummary(): void {
+  const stats = computeStats(store.instances, store.defsById, store.plot);
+  summaryEl.innerHTML = '';
+  const card = document.createElement('div');
+  card.className = 'summary';
+
+  const name = document.createElement('div');
+  name.className = 'summary__name';
+  name.style.cursor = 'pointer';
+  name.title = 'Изменить проект';
+  if (store.project.name) {
+    name.textContent = store.project.name;
+  } else {
+    name.classList.add('summary__name--empty');
+    name.textContent = 'Без названия — задать проект';
+  }
+  name.addEventListener('click', () => openProjectDialog(store));
+  card.appendChild(name);
+
+  if (store.project.object) {
+    const obj = document.createElement('div');
+    obj.className = 'summary__object';
+    obj.textContent = store.project.object;
+    card.appendChild(obj);
+  }
+
+  const statsEl = document.createElement('div');
+  statsEl.className = 'summary__stats';
+  const row = (label: string, value: string): void => {
+    const r = document.createElement('div');
+    r.className = 'summary__row';
+    const l = document.createElement('span');
+    l.textContent = label;
+    const v = document.createElement('b');
+    v.textContent = value;
+    r.append(l, v);
+    statsEl.appendChild(r);
+  };
+  if (stats.plotM2 > 0) row('Площадь площадки', `${stats.plotM2.toFixed(1)} м²`);
+  row('Покрытие (зоны)', `${stats.coverM2.toFixed(1)} м²`);
+  row('Изделий', String(stats.count));
+  card.appendChild(statsEl);
+
+  summaryEl.appendChild(card);
+}
+
 function render(): void {
   scene.sync();
   refreshToolbar();
+  renderSummary();
   hintEl.style.display = store.instances.length === 0 && !store.plot ? 'block' : 'none';
   updateScaleBar();
   try {

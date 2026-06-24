@@ -11,6 +11,8 @@ import { loadContourFromDxf } from '../src/render/contour';
 import { polygonArea, regionsOverlap } from '../src/geometry/polygon';
 import { loadDefs } from '../src/model/loadDefs';
 import { evaluate, hasConflict } from '../src/model/rules';
+import { equipmentSpec } from '../src/model/stats';
+import { buildLayoutDxf } from '../src/dxfExport';
 import type { Instance } from '../src/model/types';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -147,10 +149,12 @@ const bodyConf = (i: Instance[]): boolean => [...evaluate(i, byId, null).values(
 const bodyInZone = (i: Instance[]): boolean => [...evaluate(i, byId, null).values()].some((s) => s.bodyInZone);
 
 ok('качели×песочница ПП — запрет', zoneConf([mk(id('Качели'), 0, 0), mk(id('Песочница'), 5000, 0)]));
-ok('песочница×песочница ПП — разрешено', !zoneConf([mk(id('Песочница'), 0, 0), mk(id('Песочница'), 4000, 0)]));
+// зоны двух песочниц перекрываются, но тела вне чужих зон -> free×free разрешено
+ok('песочница×песочница ПП — разрешено', !zoneConf([mk(id('Песочница'), 0, 0), mk(id('Песочница'), 5700, 0)]));
 ok('горка×песочница ПП — запрет', zoneConf([mk(id('Горка'), 0, 0), mk(id('Песочница'), 3500, 0)]));
 ok('тела в одной точке — запрет', bodyConf([mk(id('Качели'), 0, 0), mk(id('Качели'), 0, 0)]));
 ok('тело скамьи в строгой ЗП качелей — запрет', bodyInZone([mk(id('Качели'), 0, 0), mk(id('Скамья'), 0, 0)]));
+ok('тело скамьи в СВОБОДНОЙ ЗП песочницы — тоже запрет', bodyInZone([mk(id('Песочница'), 0, 0), mk(id('Скамья'), 2500, 0)]));
 ok('далеко — без конфликтов', !hasConflictAny([mk(id('Качели'), 0, 0), mk(id('Песочница'), 30000, 0)]));
 
 // контур: внутри/снаружи
@@ -163,6 +167,12 @@ ok('скамья вне контура — «снаружи»', [...outside.valu
 function hasConflictAny(i: Instance[]): boolean {
   return [...evaluate(i, byId, null).values()].some(hasConflict);
 }
+
+// ── спецификация и экспорт ──────────────────────────────────
+const spec = equipmentSpec([mk(id('Качели'), 0, 0), mk(id('Качели'), 9000, 0), mk(id('Скамья'), 0, 9000)], byId);
+ok('спецификация группирует по изделию', spec.length === 2 && spec.some((r) => r.category === 'Качели' && r.count === 2));
+const dxfOut = buildLayoutDxf([mk(id('Качели'), 1000, 2000)], byId, { outline: [{ x: -4000, y: -4000 }, { x: 4000, y: -4000 }, { x: 4000, y: 4000 }, { x: -4000, y: 4000 }] });
+ok('DXF-выгрузка содержит полилинии и EOF', dxfOut.includes('LWPOLYLINE') && dxfOut.includes('Контур площадки') && dxfOut.trim().endsWith('EOF'));
 
 console.log(`\nТесты: ${passed} пройдено, ${failed} провалено`);
 if (failed > 0) process.exit(1);

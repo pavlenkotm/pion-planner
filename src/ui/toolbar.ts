@@ -6,7 +6,8 @@ import type { Scene } from '../render/scene';
 import { ICONS } from './icons';
 import { loadContourFromDxf } from '../render/contour';
 import { decodeDxf } from '../dxf/parser';
-import { exportPng, exportPdf, saveDraft } from '../export';
+import { exportPng, exportPdf, exportDxf, saveDraft } from '../export';
+import { openProjectDialog } from './projectDialog';
 
 interface ToolbarRefs {
   toolbar: HTMLElement;
@@ -57,27 +58,29 @@ export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void
   seg.append(step05, step1);
   gStep.append(stepLabel, seg);
 
-  // — площадка —
+  // — проект и площадка —
   const gPlot = document.createElement('div');
   gPlot.className = 'tool-group';
+  const projectBtn = button(ICONS.folder, 'Проект', 'Название площадки и объект');
+  projectBtn.classList.add('btn--primary');
   const importBtn = button(ICONS.contour, 'Контур DXF', 'Загрузить контур площадки из DXF');
-  importBtn.classList.add('btn--primary');
-  gPlot.append(importBtn);
+  gPlot.append(projectBtn, importBtn);
 
-  // — проект —
+  // — файл —
   const gProj = document.createElement('div');
   gProj.className = 'tool-group';
-  const save = button(ICONS.save, '', 'Сохранить проект');
-  const open = button(ICONS.open, '', 'Открыть проект');
+  const save = button(ICONS.save, '', 'Сохранить проект (JSON)');
+  const open = button(ICONS.open, '', 'Открыть проект (JSON)');
   const clear = button(ICONS.clear, '', 'Очистить площадку');
   gProj.append(save, open, clear);
 
   // — экспорт —
   const gExp = document.createElement('div');
   gExp.className = 'tool-group';
-  const png = button(ICONS.image, 'PNG', 'Экспорт в PNG');
-  const pdf = button(ICONS.pdf, 'PDF', 'Экспорт в PDF');
-  gExp.append(png, pdf);
+  const png = button(ICONS.image, 'PNG', 'Экспорт в PNG (план с сеткой и масштабом)');
+  const pdf = button(ICONS.pdf, 'PDF', 'Экспорт в PDF со спецификацией');
+  const dxf = button(ICONS.cad, 'DXF', 'Экспорт расстановки в DXF для AutoCAD');
+  gExp.append(png, pdf, dxf);
 
   toolbar.append(gView, gStep, gPlot, gProj, gExp);
 
@@ -141,8 +144,10 @@ export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void
     if (store.instances.length && window.confirm('Удалить всё оборудование с площадки?')) store.clearAll();
   });
 
-  png.addEventListener('click', () => exportPng(scene));
-  pdf.addEventListener('click', () => exportPdf(scene));
+  projectBtn.addEventListener('click', () => openProjectDialog(store));
+  png.addEventListener('click', () => void exportPng(scene, store));
+  pdf.addEventListener('click', () => void exportPdf(scene, store));
+  dxf.addEventListener('click', () => exportDxf(store));
 
   // синхронизация состояния кнопок-переключателей
   const toggle = (btn: HTMLButtonElement, on: boolean): void => {
