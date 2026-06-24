@@ -284,11 +284,13 @@ button {
   display: block;
 }
 .cat-card__name {
+  display: block;
   font-weight: 600;
   font-size: 13.5px;
   line-height: 1.25;
 }
 .cat-card__meta {
+  display: block;
   font-size: 11.5px;
   color: var(--text-muted);
   margin-top: 3px;
