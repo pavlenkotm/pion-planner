@@ -16,6 +16,7 @@ function download(href: string, filename: string): void {
   document.body.appendChild(a);
   a.click();
   a.remove();
+  if (href.startsWith('blob:')) window.setTimeout(() => URL.revokeObjectURL(href), 10000);
 }
 
 function stamp(): string {
@@ -59,7 +60,7 @@ async function buildDocumentCanvas(scene: Scene, store: Store, withTable: boolea
   } catch {
     /* шрифты не критичны */
   }
-  const cap = scene.capture(2);
+  const cap = scene.capture();
   const img = await loadImage(cap.url);
   const stats = computeStats(store.instances, store.defsById, store.plot);
   const proj = store.project;

@@ -92,9 +92,20 @@ function updateStatus(evaluation: Evaluation): void {
 }
 
 function updateScaleBar(): void {
-  const step = store.settings.gridStep; // м
-  const px = step * 1000 * scene.getScale();
-  scaleBar.innerHTML = `<span>${step.toString().replace('.', ',')} м</span><span class="scale-bar__line" style="width:${Math.max(16, px)}px"></span>`;
+  const s = scene.getScale(); // пикселей на мм
+  const candidates = [0.5, 1, 2, 5, 10, 20, 50, 100, 200];
+  let bestM = candidates[0];
+  let bestDiff = Infinity;
+  for (const m of candidates) {
+    const diff = Math.abs(m * 1000 * s - 90);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestM = m;
+    }
+  }
+  const px = bestM * 1000 * s;
+  const label = bestM < 1 ? bestM.toString().replace('.', ',') : String(bestM);
+  scaleBar.innerHTML = `<span>${label} м</span><span class="scale-bar__line" style="width:${px.toFixed(0)}px"></span>`;
 }
 
 // единая точка обновления подсветки/статуса (вызывается и при перетаскивании)
@@ -102,6 +113,8 @@ scene.onConflicts = (evaluation) => {
   updateStatus(evaluation);
   propsPanel.render(evaluation);
 };
+// масштабная линейка пересчитывается при любом изменении вида (zoom/pan/fit)
+scene.onViewChange = updateScaleBar;
 
 const summaryEl = document.querySelector<HTMLDivElement>('#summary')!;
 function renderSummary(): void {

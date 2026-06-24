@@ -47,6 +47,7 @@ export function buildLayoutDxf(
 ): string {
   const lines: string[] = [
     '0', 'SECTION', '2', 'HEADER',
+    '9', '$ACADVER', '1', 'AC1027', // AutoCAD 2013 — DXF трактуется как UTF-8
     '9', '$INSUNITS', '70', '4',
     '0', 'ENDSEC',
     '0', 'SECTION', '2', 'ENTITIES',

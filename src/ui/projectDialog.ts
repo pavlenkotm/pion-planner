@@ -4,6 +4,7 @@
 import type { Store } from '../state';
 
 export function openProjectDialog(store: Store): void {
+  if (document.querySelector('.modal-overlay')) return; // не открываем повторно
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
 

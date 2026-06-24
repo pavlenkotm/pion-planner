@@ -29,6 +29,7 @@ export class Scene {
   private flashTimer: number | null = null;
 
   onConflicts: (evaluation: Evaluation) => void = () => {};
+  onViewChange: () => void = () => {};
 
   constructor(private container: HTMLDivElement, private store: Store) {
     this.stage = new Konva.Stage({
@@ -250,6 +251,7 @@ export class Scene {
     this.gridLayer.visible(this.store.settings.showGrid);
     this.gridLayer.batchDraw();
     this.plotLayer.batchDraw();
+    this.onViewChange();
   }
 
   private drawGrid(ctx: CanvasRenderingContext2D): void {
@@ -405,41 +407,54 @@ export class Scene {
     return this.stage;
   }
 
-  // снимок содержимого площадки (UI скрыт) для экспорта.
-  // mmPerPx — сколько миллиметров приходится на один пиксель снимка (для линейки).
-  capture(pixelRatio = 2): { url: string; width: number; height: number; mmPerPx: number } {
-    const rect = this.exportRect() ?? {
-      x: 0,
-      y: 0,
-      width: this.stage.width(),
-      height: this.stage.height(),
-    };
+  // снимок всего содержимого площадки в фиксированном масштабе (не зависит от
+  // текущего zoom/pan): временно вписываем контент в сцену, делаем снимок,
+  // восстанавливаем вид. Сетка перерисовывается под кадр и покрывает весь план.
+  // mmPerPx — миллиметров на пиксель снимка (для масштабной линейки).
+  capture(): { url: string; width: number; height: number; mmPerPx: number } {
+    const box = this.contentBBox();
     const trVisible = this.transformer.visible();
     this.transformer.visible(false);
-    this.uiLayer.batchDraw();
-    const url = this.stage.toDataURL({
-      x: rect.x,
-      y: rect.y,
-      width: rect.width,
-      height: rect.height,
-      pixelRatio,
-    });
-    this.transformer.visible(trVisible);
-    this.uiLayer.batchDraw();
-    return { url, width: rect.width, height: rect.height, mmPerPx: 1 / (this.stage.scaleX() * pixelRatio) };
-  }
 
-  // прямоугольник содержимого в координатах сцены (для экспорта)
-  exportRect(): { x: number; y: number; width: number; height: number } | null {
-    const box = this.contentBBox();
-    if (!box) return null;
-    const s = this.stage.scaleX();
-    const pad = 40;
-    return {
-      x: box.minX * s + this.stage.x() - pad,
-      y: box.minY * s + this.stage.y() - pad,
-      width: (box.maxX - box.minX) * s + pad * 2,
-      height: (box.maxY - box.minY) * s + pad * 2,
-    };
+    if (!box) {
+      this.uiLayer.batchDraw();
+      const w = this.stage.width();
+      const h = this.stage.height();
+      const url = this.stage.toDataURL({ x: 0, y: 0, width: w, height: h, pixelRatio: 2 });
+      this.transformer.visible(trVisible);
+      this.uiLayer.batchDraw();
+      return { url, width: w, height: h, mmPerPx: 1 / (this.stage.scaleX() * 2) };
+    }
+
+    const saved = { scale: this.stage.scaleX(), x: this.stage.x(), y: this.stage.y(), w: this.stage.width(), h: this.stage.height() };
+    const worldW = box.maxX - box.minX || 1000;
+    const worldH = box.maxY - box.minY || 1000;
+    const pad = 0.06;
+    const exportScale = 2200 / Math.max(worldW, worldH); // px на мм
+    const W = Math.ceil(worldW * exportScale * (1 + pad * 2));
+    const H = Math.ceil(worldH * exportScale * (1 + pad * 2));
+
+    this.stage.size({ width: W, height: H });
+    this.stage.scale({ x: exportScale, y: exportScale });
+    this.stage.position({
+      x: W / 2 - ((box.minX + box.maxX) / 2) * exportScale,
+      y: H / 2 - ((box.minY + box.maxY) / 2) * exportScale,
+    });
+    this.gridLayer.visible(this.store.settings.showGrid);
+    this.gridLayer.draw();
+    this.plotLayer.draw();
+    this.contentLayer.draw();
+
+    const url = this.stage.toDataURL({ x: 0, y: 0, width: W, height: H, pixelRatio: 1 });
+
+    this.stage.size({ width: saved.w, height: saved.h });
+    this.stage.scale({ x: saved.scale, y: saved.scale });
+    this.stage.position({ x: saved.x, y: saved.y });
+    this.transformer.visible(trVisible);
+    this.refreshStatic();
+    this.contentLayer.batchDraw();
+    this.uiLayer.batchDraw();
+
+    return { url, width: W, height: H, mmPerPx: 1 / exportScale };
   }
 }

@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { parseDxf, decodeDxf } from '../src/dxf/parser';
 import { flattenEntities, simplify } from '../src/dxf/flatten';
 import { loadContourFromDxf } from '../src/render/contour';
-import { polygonArea, regionsOverlap } from '../src/geometry/polygon';
+import { polygonArea, regionsOverlap, ringsInsidePolygon } from '../src/geometry/polygon';
 import { loadDefs } from '../src/model/loadDefs';
 import { evaluate, hasConflict } from '../src/model/rules';
 import { equipmentSpec } from '../src/model/stats';
@@ -72,6 +72,9 @@ ok('два налегающих квадрата пересекаются', regi
 const ring = [sq(0, 0, 1000), sq(300, 300, 400)];
 ok('объект в дырке кольца НЕ конфликтует', !regionsOverlap(ring, [sq(400, 400, 200)]));
 ok('объект на ободе кольца конфликтует', regionsOverlap(ring, [sq(200, 200, 200)]));
+// объект ровно по границе контура считается внутри (допуск)
+ok('объект на границе контура — внутри', ringsInsidePolygon([sq(0, 0, 1000)], sq(0, 0, 1000)));
+ok('объект явно за контуром — снаружи', !ringsInsidePolygon([sq(1200, 0, 200)], sq(0, 0, 1000)));
 
 // ── блоки (INSERT) ──────────────────────────────────────────
 const insDxf = [

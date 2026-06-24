@@ -185,9 +185,29 @@ export function regionsOverlap(a: Point[][], b: Point[][]): boolean {
   return false;
 }
 
-// Полностью ли регион (набор колец) лежит внутри контура.
+// Лёгкое сжатие кольца к центру (мм) — чтобы объект, лежащий ровно на границе
+// контура, считался внутри, а не снаружи из-за неоднозначности границы.
+function insetRing(ring: Point[], d: number): Point[] {
+  let cx = 0;
+  let cy = 0;
+  for (const p of ring) {
+    cx += p.x;
+    cy += p.y;
+  }
+  cx /= ring.length;
+  cy /= ring.length;
+  return ring.map((p) => {
+    const dx = cx - p.x;
+    const dy = cy - p.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const t = Math.min(d / len, 0.49);
+    return { x: p.x + dx * t, y: p.y + dy * t };
+  });
+}
+
+// Полностью ли регион (набор колец) лежит внутри контура (с допуском ~2 мм).
 export function ringsInsidePolygon(rings: Point[][], outer: Point[]): boolean {
-  return rings.every((r) => polygonInsidePolygon(r, outer));
+  return rings.every((r) => polygonInsidePolygon(insetRing(r, 2), outer));
 }
 
 export function polygonArea(poly: Point[]): number {

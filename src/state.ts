@@ -131,6 +131,7 @@ export class Store {
 
   load(json: string): void {
     const data = JSON.parse(json);
+    if (!data || typeof data !== 'object') throw new Error('Неверный формат проекта');
     this.instances = [];
     this.selectedUid = null;
     this.seq = 0;
