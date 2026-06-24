@@ -5,7 +5,7 @@
 
 import { parseDxf } from '../dxf/parser';
 import { flattenEntities } from '../dxf/flatten';
-import { polygonArea, convexHull } from '../geometry/polygon';
+import { polygonArea } from '../geometry/polygon';
 import { chainLoops, isClosedLoop } from '../geometry/rings';
 import { bboxOf } from '../geometry/types';
 import type { Point } from '../geometry/types';
@@ -14,9 +14,33 @@ const MIN_AREA = 1000; // мм², отсекаем вырожденные пет
 
 export type ContourResult = { outline: Point[] } | { error: 'no-geometry' | 'no-contour' };
 
-// Распознаёт контур площадки из DXF (экранное пространство, центрирован).
+// Коэффициент перевода единиц DXF ($INSUNITS) в миллиметры.
+function mmPerUnit(text: string): number {
+  const lines = text.split(/\r\n|\r|\n/);
+  const i = lines.findIndex((l) => l.trim() === '$INSUNITS');
+  const code = i >= 0 ? parseInt((lines[i + 2] ?? '').trim(), 10) : NaN;
+  switch (code) {
+    case 1:
+      return 25.4; // дюймы
+    case 2:
+      return 304.8; // футы
+    case 5:
+      return 10; // сантиметры
+    case 6:
+      return 1000; // метры
+    default:
+      return 1; // миллиметры или не указано
+  }
+}
+
+// Распознаёт контур площадки из DXF (экранное пространство, центрирован, в мм).
 export function loadContourFromDxf(text: string): ContourResult {
-  const flat = flattenEntities(parseDxf(text), { tolerance: 5 });
+  const scale = mmPerUnit(text);
+  // допуск упрощения задан в мм, а геометрия пока в единицах файла
+  const flat = flattenEntities(parseDxf(text), { tolerance: 5 / scale }).map((f) => ({
+    ...f,
+    points: f.points.map((p) => ({ x: p.x * scale, y: p.y * scale })),
+  }));
   if (!flat.length) return { error: 'no-geometry' };
 
   // кандидаты: замкнутые пути + реально замкнувшиеся петли из открытых сегментов
@@ -29,7 +53,8 @@ export function loadContourFromDxf(text: string): ContourResult {
     if (isClosedLoop(loop)) candidates.push(loop);
   }
 
-  // берём кандидата с наибольшей площадью
+  // берём замкнутого кандидата с наибольшей площадью; «выдумывать» контур из
+  // выпуклой оболочки случайных линий не будем — лучше честная ошибка
   let outline: Point[] | null = null;
   let bestArea = MIN_AREA;
   for (const c of candidates) {
@@ -38,12 +63,6 @@ export function loadContourFromDxf(text: string): ContourResult {
       bestArea = a;
       outline = c;
     }
-  }
-
-  // последняя попытка — выпуклая оболочка всех точек (может огрубить вогнутый контур)
-  if (!outline) {
-    const hull = convexHull(flat.flatMap((f) => f.points));
-    if (hull.length >= 3 && polygonArea(hull) > MIN_AREA) outline = hull;
   }
   if (!outline) return { error: 'no-contour' };
 

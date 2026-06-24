@@ -512,6 +512,45 @@ input[type='file'] {
   display: none;
 }
 
+/* живой бейдж угла при повороте */
+.angle-badge {
+  position: absolute;
+  z-index: var(--z-overlay);
+  transform: translate(-50%, -50%);
+  background: var(--accent);
+  color: #fff;
+  font-family: var(--font-head);
+  font-weight: 600;
+  font-size: 13px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+  white-space: nowrap;
+  display: none;
+}
+.angle-badge--show {
+  display: block;
+}
+
+/* кнопки быстрого поворота */
+.rotate-quick {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+.rotate-quick .btn {
+  padding: 0;
+  height: 34px;
+  justify-content: center;
+  font-size: 12px;
+}
+.rotate-quick .btn svg {
+  width: 15px;
+  height: 15px;
+}
+
 @media (max-width: 1100px) {
   :root {
     --sidebar-w: 212px;

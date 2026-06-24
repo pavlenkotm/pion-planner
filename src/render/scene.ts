@@ -24,6 +24,8 @@ export class Scene {
   private nodes = new Map<string, Konva.Group>();
   private draggingUid: string | null = null;
   private transformingUid: string | null = null;
+  private angleBadge!: HTMLDivElement;
+  private flashTimer: number | null = null;
 
   onConflicts: (evaluation: Evaluation) => void = () => {};
 
@@ -47,18 +49,55 @@ export class Scene {
     this.transformer = new Konva.Transformer({
       resizeEnabled: false,
       rotateEnabled: true,
-      rotationSnaps: [0, 45, 90, 135, 180, 225, 270, 315],
+      rotationSnaps: [0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 195, 210, 225, 240, 255, 270, 285, 300, 315, 330, 345],
+      rotationSnapTolerance: 4,
+      rotateAnchorOffset: 26,
       anchorStroke: COLORS.selection,
       anchorFill: '#fff',
-      anchorSize: 9,
+      anchorSize: 10,
+      anchorCornerRadius: 5,
       borderStroke: COLORS.selection,
       borderDash: [4, 4],
     });
     this.uiLayer.add(this.transformer);
 
+    // бейдж текущего угла поверх холста
+    this.angleBadge = document.createElement('div');
+    this.angleBadge.className = 'angle-badge';
+    (container.parentElement ?? container).appendChild(this.angleBadge);
+
     this.bindEvents();
     this.observeResize();
     this.centerOn(0, 0);
+  }
+
+  // ── бейдж угла ───────────────────────────────────────────────
+  worldToScreen(wx: number, wy: number): Point {
+    const s = this.stage.scaleX();
+    return { x: wx * s + this.stage.x(), y: wy * s + this.stage.y() };
+  }
+
+  private showAngle(node: Konva.Group): void {
+    const sp = this.worldToScreen(node.x(), node.y());
+    let deg = Math.round(node.rotation()) % 360;
+    if (deg < 0) deg += 360;
+    this.angleBadge.textContent = `${deg}°`;
+    this.angleBadge.style.left = `${sp.x}px`;
+    this.angleBadge.style.top = `${sp.y - 44}px`;
+    this.angleBadge.classList.add('angle-badge--show');
+  }
+
+  private hideAngle(): void {
+    this.angleBadge.classList.remove('angle-badge--show');
+  }
+
+  // кратко показать угол (для поворота кнопками/клавишами)
+  flashAngle(uid: string): void {
+    const node = this.nodes.get(uid);
+    if (!node) return;
+    this.showAngle(node);
+    if (this.flashTimer !== null) clearTimeout(this.flashTimer);
+    this.flashTimer = window.setTimeout(() => this.hideAngle(), 900);
   }
 
   // ── навигация ────────────────────────────────────────────────
@@ -112,11 +151,17 @@ export class Scene {
     this.transformer.on('transformstart', () => {
       const node = this.transformer.nodes()[0] as Konva.Group | undefined;
       this.transformingUid = node ? node.getAttr('uid') : null;
+      if (node) this.showAngle(node);
     });
-    this.transformer.on('transform', () => this.evaluateAndStyle(true));
+    this.transformer.on('transform', () => {
+      const node = this.transformer.nodes()[0] as Konva.Group | undefined;
+      if (node) this.showAngle(node);
+      this.evaluateAndStyle(true);
+    });
     this.transformer.on('transformend', () => {
       const node = this.transformer.nodes()[0] as Konva.Group | undefined;
       this.transformingUid = null;
+      this.hideAngle();
       if (!node) return;
       this.store.update(node.getAttr('uid'), {
         x: node.x(),

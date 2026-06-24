@@ -114,6 +114,28 @@ ok('пустой DXF -> ошибка no-geometry', (() => {
   return 'error' in r && r.error === 'no-geometry';
 })());
 
+// контур в метрах ($INSUNITS=6) переводится в мм
+const metersDxf = [
+  '0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '6', '0', 'ENDSEC',
+  '0', 'SECTION', '2', 'ENTITIES',
+  '0', 'LWPOLYLINE', '8', '0', '90', '4', '70', '1',
+  '10', '0', '20', '0', '10', '4', '20', '0', '10', '4', '20', '3', '10', '0', '20', '3',
+  '0', 'ENDSEC', '0', 'EOF',
+].join('\r\n');
+ok('контур в метрах переводится в мм (≈12 м²)', Math.abs(contourArea(metersDxf) - 12) < 0.1);
+
+// набор открытых незамкнутых линий -> честная ошибка, без «выдуманного» контура
+const openDxf = [
+  '0', 'SECTION', '2', 'ENTITIES',
+  '0', 'LINE', '8', '0', '10', '0', '20', '0', '11', '5000', '21', '0',
+  '0', 'LINE', '8', '0', '10', '0', '20', '3000', '11', '5000', '21', '3000',
+  '0', 'ENDSEC', '0', 'EOF',
+].join('\r\n');
+ok('две параллельные линии -> ошибка no-contour', (() => {
+  const r = loadContourFromDxf(openDxf);
+  return 'error' in r && r.error === 'no-contour';
+})());
+
 // ── правила расстановки ─────────────────────────────────────
 const defs = loadDefs();
 const byId = new Map(defs.map((d) => [d.id, d]));

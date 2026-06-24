@@ -127,6 +127,16 @@ wrap.addEventListener('drop', (e) => {
 });
 
 // горячие клавиши
+function rotateSelected(delta: number): void {
+  const uid = store.selectedUid;
+  const inst = uid ? store.get(uid) : null;
+  if (!uid || !inst) return;
+  let v = (inst.rotation + delta) % 360;
+  if (v < 0) v += 360;
+  store.update(uid, { rotation: v });
+  scene.flashAngle(uid);
+}
+
 window.addEventListener('keydown', (e) => {
   const tag = (document.activeElement?.tagName ?? '').toLowerCase();
   if (tag === 'input' || tag === 'textarea') return;
@@ -134,6 +144,12 @@ window.addEventListener('keydown', (e) => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && store.selectedUid) {
     e.preventDefault();
     store.remove(store.selectedUid);
+  }
+  // поворот выбранного: [ и ] на 15°, с Shift — точный шаг 1°
+  if (store.selectedUid && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
+    e.preventDefault();
+    const step = e.shiftKey ? 1 : 15;
+    rotateSelected(e.code === 'BracketLeft' ? -step : step);
   }
 });
 

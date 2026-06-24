@@ -92,6 +92,32 @@ export class PropertiesPanel {
     rotField.appendChild(rotRow);
     this.el.appendChild(rotField);
 
+    // кнопки быстрого поворота
+    const quick = document.createElement('div');
+    quick.className = 'rotate-quick';
+    const rotateBy = (delta: number): void => {
+      const cur = this.store.get(uid)?.rotation ?? 0;
+      let v = (cur + delta) % 360;
+      if (v < 0) v += 360;
+      this.store.update(uid, { rotation: v });
+    };
+    const quickBtns: [string, () => void][] = [
+      ['-90°', () => rotateBy(-90)],
+      ['-15°', () => rotateBy(-15)],
+      ['0°', () => this.store.update(uid, { rotation: 0 })],
+      ['+15°', () => rotateBy(15)],
+      ['+90°', () => rotateBy(90)],
+    ];
+    for (const [label, fn] of quickBtns) {
+      const b = document.createElement('button');
+      b.className = 'btn';
+      b.type = 'button';
+      b.textContent = label;
+      b.addEventListener('click', fn);
+      quick.appendChild(b);
+    }
+    this.el.appendChild(quick);
+
     // позиция
     const posField = document.createElement('div');
     posField.className = 'field';

@@ -84,7 +84,7 @@ export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void
   // скрытые input[type=file]
   const dxfInput = document.createElement('input');
   dxfInput.type = 'file';
-  dxfInput.accept = '.dxf';
+  dxfInput.accept = '.dxf,.dwg';
   const projInput = document.createElement('input');
   projInput.type = 'file';
   projInput.accept = '.json';
@@ -101,7 +101,15 @@ export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void
   dxfInput.addEventListener('change', async () => {
     const file = dxfInput.files?.[0];
     if (!file) return;
-    const text = decodeDxf(await file.arrayBuffer());
+    const buf = await file.arrayBuffer();
+    // бинарный DWG начинается с сигнатуры «AC10..»
+    const sig = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+    if (sig[0] === 0x41 && sig[1] === 0x43 && sig[2] === 0x31 && sig[3] === 0x30) {
+      window.alert('Это файл DWG, он не читается напрямую. Сохраните контур в формате DXF (в КОМПАС или AutoCAD командой «Сохранить как», тип файла DXF).');
+      dxfInput.value = '';
+      return;
+    }
+    const text = decodeDxf(buf);
     const res = loadContourFromDxf(text);
     if ('outline' in res) {
       store.setPlot({ outline: res.outline });

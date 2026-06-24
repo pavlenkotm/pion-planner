@@ -1,11 +1,13 @@
 import { defineConfig } from 'vite';
+import { viteSingleFile } from 'vite-plugin-singlefile';
 
-// Относительный base, чтобы сборка работала и локально, и на GitHub Pages
-// (project-страница вида user.github.io/pion-planner/).
+// base './' и сборка в один HTML-файл: dist/index.html открывается двойным щелчком
+// без локального сервера (всё встроено внутрь файла).
 export default defineConfig({
   base: './',
+  plugins: [viteSingleFile()],
   build: {
     target: 'es2020',
-    chunkSizeWarningLimit: 2000,
+    chunkSizeWarningLimit: 4000,
   },
 });
