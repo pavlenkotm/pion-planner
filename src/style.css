@@ -512,6 +512,40 @@ input[type='file'] {
   display: none;
 }
 
+@media (max-width: 1100px) {
+  :root {
+    --sidebar-w: 212px;
+    --props-w: 232px;
+  }
+}
+
+/* узкие экраны: вертикальная компоновка, холст занимает основное место */
+@media (max-width: 720px) {
+  .app-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: var(--toolbar-h) var(--toolbar-h) 1fr auto auto;
+    grid-template-areas:
+      'brand'
+      'toolbar'
+      'canvas'
+      'sidebar'
+      'props';
+  }
+  .brand {
+    border-right: none;
+  }
+  .sidebar {
+    max-height: 34vh;
+    border-right: none;
+    border-top: 1px solid var(--border);
+  }
+  .props {
+    max-height: 34vh;
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

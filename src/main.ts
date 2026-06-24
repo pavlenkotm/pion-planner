@@ -34,7 +34,7 @@ app.innerHTML = `
       </div>
       <div class="scale-bar" id="scale-bar"></div>
       <div class="view-controls" id="view-controls"></div>
-      <div class="status" id="status"><span class="status__dot"></span><span id="status-text"></span></div>
+      <div class="status" id="status" role="status" aria-live="polite"><span class="status__dot"></span><span id="status-text"></span></div>
     </section>
     <aside class="props" id="props"></aside>
   </div>
@@ -79,7 +79,7 @@ function updateStatus(evaluation: Evaluation): void {
   }
   if (bad > 0) {
     statusEl.className = 'status status--show status--bad';
-    statusText.textContent = `Нарушений правил: ${bad}`;
+    statusText.textContent = `Объектов с нарушениями: ${bad}`;
   } else {
     statusEl.className = 'status status--show';
     statusText.textContent = 'Все правила соблюдены';

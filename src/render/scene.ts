@@ -6,7 +6,7 @@ import Konva from 'konva';
 import type { Store } from '../state';
 import type { Instance } from '../model/types';
 import type { Point } from '../geometry/types';
-import { evaluate, type Evaluation } from '../model/rules';
+import { evaluate, placeHulls, type Evaluation } from '../model/rules';
 import { buildInstanceGroup, styleInstance } from './equipmentNode';
 import { COLORS } from './theme';
 
@@ -113,6 +113,7 @@ export class Scene {
       const node = this.transformer.nodes()[0] as Konva.Group | undefined;
       this.transformingUid = node ? node.getAttr('uid') : null;
     });
+    this.transformer.on('transform', () => this.evaluateAndStyle(true));
     this.transformer.on('transformend', () => {
       const node = this.transformer.nodes()[0] as Konva.Group | undefined;
       this.transformingUid = null;
@@ -183,10 +184,10 @@ export class Scene {
     for (const inst of this.store.instances) {
       const def = this.store.defsById.get(inst.defId);
       if (!def) continue;
-      // приблизим габарит по телу
-      const r = Math.max(def.size.w, def.size.h);
-      grow({ x: inst.x - r, y: inst.y - r });
-      grow({ x: inst.x + r, y: inst.y + r });
+      // точный габарит по телу и реальным зонам падения (с учётом поворота)
+      const placed = placeHulls(inst, def);
+      placed.body.forEach(grow);
+      for (const z of placed.zones) z.hull.forEach(grow);
     }
     return any ? b : null;
   }

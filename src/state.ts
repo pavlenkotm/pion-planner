@@ -122,16 +122,33 @@ export class Store {
     this.instances = [];
     this.selectedUid = null;
     this.seq = 0;
-    if (data.plot) this.plot = data.plot;
-    if (data.settings) Object.assign(this.settings, data.settings);
-    for (const raw of data.instances ?? []) {
-      if (this.defsById.has(raw.defId)) {
+
+    const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+    const validPoint = (p: unknown): p is { x: number; y: number } =>
+      !!p && fin((p as { x: unknown }).x) && fin((p as { y: unknown }).y);
+
+    this.plot = null;
+    const outline = data?.plot?.outline;
+    if (Array.isArray(outline) && outline.length >= 3 && outline.every(validPoint)) {
+      this.plot = { outline: outline.map((p: { x: number; y: number }) => ({ x: p.x, y: p.y })) };
+    }
+
+    if (data.settings && typeof data.settings === 'object') {
+      const s = data.settings;
+      if (typeof s.showGrid === 'boolean') this.settings.showGrid = s.showGrid;
+      if (typeof s.showZones === 'boolean') this.settings.showZones = s.showZones;
+      if (typeof s.snap === 'boolean') this.settings.snap = s.snap;
+      if (s.gridStep === 0.5 || s.gridStep === 1) this.settings.gridStep = s.gridStep;
+    }
+
+    for (const raw of Array.isArray(data.instances) ? data.instances : []) {
+      if (raw && this.defsById.has(raw.defId) && fin(raw.x) && fin(raw.y)) {
         this.instances.push({
           uid: this.uid(),
           defId: raw.defId,
           x: raw.x,
           y: raw.y,
-          rotation: raw.rotation ?? 0,
+          rotation: fin(raw.rotation) ? raw.rotation : 0,
         });
       }
     }

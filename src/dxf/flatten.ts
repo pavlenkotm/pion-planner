@@ -159,10 +159,15 @@ export function simplify(points: Point[], tol: number): Point[] {
     const b = points[e];
     const dx = b.x - a.x;
     const dy = b.y - a.y;
-    const len = Math.hypot(dx, dy) || 1e-9;
+    const len = Math.hypot(dx, dy);
     for (let i = s + 1; i < e; i++) {
       const p = points[i];
-      const d = Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) / len;
+      // для замкнутых контуров концы совпадают (len≈0) — тогда берём расстояние
+      // от опорной точки, иначе все промежуточные точки ошибочно отбрасываются
+      const d =
+        len < 1e-9
+          ? Math.hypot(p.x - a.x, p.y - a.y)
+          : Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) / len;
       if (d > maxD) {
         maxD = d;
         idx = i;

@@ -9,7 +9,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "data": "tsx scripts/build-equipment.ts"
+    "data": "tsx scripts/build-equipment.ts",
+    "test": "tsx scripts/test.ts"
   },
   "dependencies": {
     "jspdf": "^2.5.2",

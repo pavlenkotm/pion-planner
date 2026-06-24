@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { parseDxf } from '../src/dxf/parser';
+import { parseDxf, decodeDxf } from '../src/dxf/parser';
 import { flattenEntities, type FlatPath } from '../src/dxf/flatten';
 import { classifyLayer, isCollisionZone } from '../src/model/layers';
 import { convexHull } from '../src/geometry/polygon';
@@ -45,7 +45,7 @@ function round(p: Point): Point {
 }
 
 function buildDef(file: string): EquipmentDef {
-  const text = readFileSync(join(SOURCE, file), 'utf-8');
+  const text = decodeDxf(readFileSync(join(SOURCE, file)));
   const entities = parseDxf(text);
   const flat: FlatPath[] = flattenEntities(entities, { tolerance: SIMPLIFY_TOL });
 

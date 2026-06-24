@@ -72,14 +72,15 @@ export function buildInstanceGroup(def: EquipmentDef, uid: string): Konva.Group 
   }
   group.add(zonesGroup);
 
-  // тело (линейная графика)
+  // тело (линейная графика). За попадания отвечает отдельный hit-полигон по
+  // габариту, поэтому само тело не участвует в hit-тесте (иначе строился бы
+  // дорогой hit-граф на тысячи путей).
   const body = new Konva.Shape({
     name: 'body',
     stroke: COLORS.equipment,
     strokeWidth: STROKE.equipment,
     strokeScaleEnabled: false,
-    listening: true,
-    hitStrokeWidth: 12,
+    listening: false,
     sceneFunc: (ctx, shape) => {
       ctx.beginPath();
       for (const path of def.render) {
@@ -109,7 +110,7 @@ export function buildInstanceGroup(def: EquipmentDef, uid: string): Konva.Group 
 
 export function styleInstance(group: Konva.Group, status: UidStatus | undefined): void {
   const { blue, red } = patterns();
-  const bodyBad = !!status && (status.bodyConflict || status.outside);
+  const bodyBad = !!status && (status.bodyConflict || status.outside || status.bodyInZone);
   const body = group.findOne<Konva.Shape>('.body');
   if (body) body.stroke(bodyBad ? COLORS.equipmentConflict : COLORS.equipment);
 

@@ -65,12 +65,14 @@ export class PropertiesPanel {
     this.rot.type = 'number';
     this.rot.id = 'p-rot';
     this.rot.step = '1';
+    this.rot.setAttribute('aria-label', 'Поворот, градусы');
     suffix.appendChild(this.rot);
     this.rotRange = document.createElement('input');
     this.rotRange.type = 'range';
     this.rotRange.min = '0';
     this.rotRange.max = '360';
     this.rotRange.step = '1';
+    this.rotRange.setAttribute('aria-label', 'Поворот ползунком, градусы');
     rotRow.append(suffix, this.rotRange);
     rotField.appendChild(rotRow);
     this.el.appendChild(rotField);
@@ -87,6 +89,7 @@ export class PropertiesPanel {
     this.posX = document.createElement('input');
     this.posX.type = 'number';
     this.posX.step = '0.1';
+    this.posX.setAttribute('aria-label', 'Координата X, метры');
     wrapX.appendChild(this.posX);
     const wrapY = document.createElement('div');
     wrapY.className = 'suffix';
@@ -94,6 +97,7 @@ export class PropertiesPanel {
     this.posY = document.createElement('input');
     this.posY.type = 'number';
     this.posY.step = '0.1';
+    this.posY.setAttribute('aria-label', 'Координата Y, метры');
     wrapY.appendChild(this.posY);
     posRow.append(wrapX, wrapY);
     posField.appendChild(posRow);
@@ -155,7 +159,8 @@ export class PropertiesPanel {
     }
     const msgs: string[] = [];
     if (st.bodyConflict) msgs.push('Конструкция пересекается с другим оборудованием.');
-    if (st.outside) msgs.push('Оборудование выходит за контур площадки.');
+    if (st.bodyInZone) msgs.push('Конструкция стоит в зоне падения другого оборудования.');
+    if (st.outside) msgs.push('Оборудование или зона падения выходит за контур площадки.');
     for (const kind of st.zoneConflicts) {
       msgs.push(`${ZONE_TITLES[kind]} пересекает зону падения другого оборудования.`);
     }

@@ -1,6 +1,6 @@
-// Минимальный парсер DXF (ASCII). Поддерживает примитивы, которые встречаются
-// в чертежах оборудования и в пользовательских контурах площадок:
-// LINE, CIRCLE, ARC, ELLIPSE, SPLINE, LWPOLYLINE, POLYLINE/VERTEX.
+// Парсер DXF (ASCII). Поддерживает примитивы из чертежей оборудования и
+// пользовательских контуров: LINE, CIRCLE, ARC, ELLIPSE, SPLINE, LWPOLYLINE,
+// POLYLINE/VERTEX, а также подстановку блоков (BLOCKS/INSERT).
 // Работает одинаково в Node (препроцессинг) и в браузере (загрузка контура).
 // автор: pavlenkotm
 
@@ -40,6 +40,26 @@ interface Pair {
   value: string;
 }
 
+interface Block {
+  bx: number;
+  by: number;
+  entities: DxfEntity[];
+}
+
+// Декодирование байтов DXF. Файл может быть в UTF-8 или Windows-1251 (AutoCAD).
+// Сначала пробуем UTF-8; если встречаются недопустимые последовательности
+// (символ замены), переключаемся на cp1251.
+export function decodeDxf(buf: ArrayBuffer | Uint8Array): string {
+  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  const utf8 = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  if (!utf8.includes('�')) return utf8;
+  try {
+    return new TextDecoder('windows-1251').decode(bytes);
+  } catch {
+    return utf8;
+  }
+}
+
 function tokenize(text: string): Pair[] {
   const lines = text.split(/\r\n|\r|\n/);
   const pairs: Pair[] = [];
@@ -64,47 +84,78 @@ const num = (s: string): number => {
 
 export function parseDxf(text: string): DxfEntity[] {
   const pairs = tokenize(text);
-  const entities: DxfEntity[] = [];
+  const sections = splitSections(pairs);
+  const blocks = parseBlocks(sections.get('BLOCKS') ?? []);
+  return parseEntityList(sections.get('ENTITIES') ?? [], blocks);
+}
 
-  // ограничиваемся секцией ENTITIES; контуры и оборудование лежат именно там
-  let section = '';
+function splitSections(pairs: Pair[]): Map<string, Pair[]> {
+  const out = new Map<string, Pair[]>();
   let i = 0;
-  const n = pairs.length;
+  while (i < pairs.length) {
+    if (pairs[i].code === 0 && pairs[i].value.trim() === 'SECTION') {
+      const name = pairs[i + 1] && pairs[i + 1].code === 2 ? pairs[i + 1].value.trim() : '';
+      const body: Pair[] = [];
+      i += 2;
+      while (i < pairs.length && !(pairs[i].code === 0 && pairs[i].value.trim() === 'ENDSEC')) {
+        body.push(pairs[i]);
+        i += 1;
+      }
+      out.set(name, body);
+    }
+    i += 1;
+  }
+  return out;
+}
 
-  // активная POLYLINE, которую дополняют последующие VERTEX
+function parseBlocks(pairs: Pair[]): Map<string, Block> {
+  const blocks = new Map<string, Block>();
+  let i = 0;
+  while (i < pairs.length) {
+    if (pairs[i].code === 0 && pairs[i].value.trim() === 'BLOCK') {
+      const header: Pair[] = [];
+      let j = i + 1;
+      while (j < pairs.length && pairs[j].code !== 0) {
+        header.push(pairs[j]);
+        j += 1;
+      }
+      const name = header.find((p) => p.code === 2)?.value.trim() ?? '';
+      const bx = num(header.find((p) => p.code === 10)?.value ?? '0');
+      const by = num(header.find((p) => p.code === 20)?.value ?? '0');
+      // тело блока — до ENDBLK
+      const body: Pair[] = [];
+      while (j < pairs.length && !(pairs[j].code === 0 && pairs[j].value.trim() === 'ENDBLK')) {
+        body.push(pairs[j]);
+        j += 1;
+      }
+      // блоки без вложенных INSERT (передаём null)
+      blocks.set(name, { bx, by, entities: parseEntityList(body, null) });
+      i = j;
+    }
+    i += 1;
+  }
+  return blocks;
+}
+
+function parseEntityList(pairs: Pair[], blocks: Map<string, Block> | null): DxfEntity[] {
+  const entities: DxfEntity[] = [];
   let activePoly: { layer: string; verts: PolyVertex[]; closed: boolean } | null = null;
 
   const flushPoly = () => {
-    if (activePoly && activePoly.verts.length >= 2) {
-      entities.push({ type: 'POLYLINE', ...activePoly });
-    }
+    if (activePoly && activePoly.verts.length >= 2) entities.push({ type: 'POLYLINE', ...activePoly });
     activePoly = null;
   };
 
-  while (i < n) {
-    const p = pairs[i];
-    if (p.code === 0 && p.value.trim() === 'SECTION') {
-      const name = pairs[i + 1];
-      section = name && name.code === 2 ? name.value.trim() : '';
-      i += 2;
-      continue;
-    }
-    if (p.code === 0 && p.value.trim() === 'ENDSEC') {
-      flushPoly();
-      section = '';
+  let i = 0;
+  while (i < pairs.length) {
+    if (pairs[i].code !== 0) {
       i += 1;
       continue;
     }
-    if (section !== 'ENTITIES' || p.code !== 0) {
-      i += 1;
-      continue;
-    }
-
-    const type = p.value.trim();
-    // считываем группы кодов до следующего кода 0
+    const type = pairs[i].value.trim();
     const body: Pair[] = [];
     let j = i + 1;
-    while (j < n && pairs[j].code !== 0) {
+    while (j < pairs.length && pairs[j].code !== 0) {
       body.push(pairs[j]);
       j += 1;
     }
@@ -119,16 +170,14 @@ export function parseDxf(text: string): DxfEntity[] {
       activePoly.verts.push(v);
     } else if (type === 'SEQEND') {
       flushPoly();
+    } else if (type === 'INSERT' && blocks) {
+      flushPoly();
+      instantiateInsert(body, blocks, entities);
     } else {
       flushPoly();
       const ent = buildEntity(type, body);
-      if (ent) {
-        if (ent === 'POLYLINE_START') {
-          activePoly = readPolylineHeader(body);
-        } else {
-          entities.push(ent);
-        }
-      }
+      if (ent === 'POLYLINE_START') activePoly = readPolylineHeader(body);
+      else if (ent) entities.push(ent);
     }
     i = j;
   }
@@ -156,14 +205,7 @@ function buildEntity(type: string, body: Pair[]): DxfEntity | 'POLYLINE_START' |
 
   switch (type) {
     case 'LINE':
-      return {
-        type: 'LINE',
-        layer,
-        x1: first(10) ?? 0,
-        y1: first(20) ?? 0,
-        x2: first(11) ?? 0,
-        y2: first(21) ?? 0,
-      };
+      return { type: 'LINE', layer, x1: first(10) ?? 0, y1: first(20) ?? 0, x2: first(11) ?? 0, y2: first(21) ?? 0 };
     case 'CIRCLE':
       return { type: 'CIRCLE', layer, cx: first(10) ?? 0, cy: first(20) ?? 0, r: first(40) ?? 0 };
     case 'ARC':
@@ -218,5 +260,88 @@ function buildEntity(type: string, body: Pair[]): DxfEntity | 'POLYLINE_START' |
     }
     default:
       return null;
+  }
+}
+
+// ── подстановка блоков (INSERT) ──────────────────────────────────
+interface InsertCtx {
+  ox: number;
+  oy: number;
+  sx: number;
+  sy: number;
+  rot: number; // радианы
+  bx: number;
+  by: number;
+}
+
+function instantiateInsert(body: Pair[], blocks: Map<string, Block>, out: DxfEntity[]): void {
+  const get = (code: number, def: number): number => {
+    const g = body.find((b) => b.code === code);
+    return g ? num(g.value) : def;
+  };
+  const name = body.find((b) => b.code === 2)?.value.trim() ?? '';
+  const block = blocks.get(name);
+  if (!block) return;
+  const ctx: InsertCtx = {
+    ox: get(10, 0),
+    oy: get(20, 0),
+    sx: get(41, 1),
+    sy: get(42, 1),
+    rot: (get(50, 0) * Math.PI) / 180,
+    bx: block.bx,
+    by: block.by,
+  };
+  for (const ent of block.entities) out.push(transformEntity(ent, ctx));
+}
+
+// точка блока -> мировые координаты
+function tp(x: number, y: number, c: InsertCtx): { x: number; y: number } {
+  const lx = (x - c.bx) * c.sx;
+  const ly = (y - c.by) * c.sy;
+  const cos = Math.cos(c.rot);
+  const sin = Math.sin(c.rot);
+  return { x: c.ox + lx * cos - ly * sin, y: c.oy + lx * sin + ly * cos };
+}
+
+function transformEntity(e: DxfEntity, c: InsertCtx): DxfEntity {
+  const scale = (Math.abs(c.sx) + Math.abs(c.sy)) / 2;
+  const rotDeg = (c.rot * 180) / Math.PI;
+  switch (e.type) {
+    case 'LINE': {
+      const a = tp(e.x1, e.y1, c);
+      const b = tp(e.x2, e.y2, c);
+      return { type: 'LINE', layer: e.layer, x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+    }
+    case 'CIRCLE': {
+      const p = tp(e.cx, e.cy, c);
+      return { type: 'CIRCLE', layer: e.layer, cx: p.x, cy: p.y, r: e.r * scale };
+    }
+    case 'ARC': {
+      const p = tp(e.cx, e.cy, c);
+      return { type: 'ARC', layer: e.layer, cx: p.x, cy: p.y, r: e.r * scale, start: e.start + rotDeg, end: e.end + rotDeg };
+    }
+    case 'ELLIPSE': {
+      const p = tp(e.cx, e.cy, c);
+      // большая ось — вектор: масштабируем и поворачиваем без сдвига и базы
+      const vx = e.mx * c.sx;
+      const vy = e.my * c.sy;
+      const cos = Math.cos(c.rot);
+      const sin = Math.sin(c.rot);
+      return {
+        type: 'ELLIPSE',
+        layer: e.layer,
+        cx: p.x,
+        cy: p.y,
+        mx: vx * cos - vy * sin,
+        my: vx * sin + vy * cos,
+        ratio: e.ratio,
+        start: e.start,
+        end: e.end,
+      };
+    }
+    case 'POLYLINE':
+      return { type: 'POLYLINE', layer: e.layer, closed: e.closed, verts: e.verts.map((v) => ({ ...tp(v.x, v.y, c), bulge: v.bulge })) };
+    case 'SPLINE':
+      return { type: 'SPLINE', layer: e.layer, degree: e.degree, knots: e.knots, closed: e.closed, ctrl: e.ctrl.map((p) => tp(p.x, p.y, c)) };
   }
 }

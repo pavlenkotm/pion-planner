@@ -21,6 +21,7 @@ export interface PlacedHulls {
 
 export interface UidStatus {
   bodyConflict: boolean;
+  bodyInZone: boolean;
   zoneConflicts: Set<LayerKind>;
   outside: boolean;
 }
@@ -39,7 +40,7 @@ export function placeHulls(inst: Instance, def: EquipmentDef): PlacedHulls {
 }
 
 function emptyStatus(): UidStatus {
-  return { bodyConflict: false, zoneConflicts: new Set(), outside: false };
+  return { bodyConflict: false, bodyInZone: false, zoneConflicts: new Set(), outside: false };
 }
 
 export function evaluate(
@@ -80,14 +81,25 @@ export function evaluate(
           }
         }
       }
+
+      // правило 5: строгая ЗП должна быть свободна и от тел другого оборудования
+      if (a.zones.some((z) => isStrictZone(z.kind) && convexOverlap(z.hull, b.body))) {
+        sb.bodyInZone = true;
+      }
+      if (b.zones.some((z) => isStrictZone(z.kind) && convexOverlap(z.hull, a.body))) {
+        sa.bodyInZone = true;
+      }
     }
   }
 
-  // правило 4: выход за контур площадки
+  // правило 4: тело и зоны падения должны оставаться внутри контура площадки
   if (plot && plot.outline.length >= 3) {
     for (const p of placed) {
       const st = result.get(p.uid)!;
-      if (!polygonInsidePolygon(p.body, plot.outline)) st.outside = true;
+      const inside =
+        polygonInsidePolygon(p.body, plot.outline) &&
+        p.zones.every((z) => polygonInsidePolygon(z.hull, plot.outline));
+      if (!inside) st.outside = true;
     }
   }
 
@@ -95,5 +107,5 @@ export function evaluate(
 }
 
 export function hasConflict(st: UidStatus): boolean {
-  return st.bodyConflict || st.outside || st.zoneConflicts.size > 0;
+  return st.bodyConflict || st.bodyInZone || st.outside || st.zoneConflicts.size > 0;
 }

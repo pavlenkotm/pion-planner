@@ -5,6 +5,7 @@ import type { Store } from '../state';
 import type { Scene } from '../render/scene';
 import { ICONS } from './icons';
 import { loadContourFromDxf } from '../render/contour';
+import { decodeDxf } from '../dxf/parser';
 import { exportPng, exportPdf, saveDraft } from '../export';
 
 interface ToolbarRefs {
@@ -45,6 +46,8 @@ export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void
   stepLabel.textContent = 'Шаг';
   const seg = document.createElement('div');
   seg.className = 'seg';
+  seg.setAttribute('role', 'group');
+  seg.setAttribute('aria-label', 'Шаг сетки');
   const step05 = document.createElement('button');
   step05.className = 'seg__opt';
   step05.textContent = '0,5 м';
@@ -98,7 +101,7 @@ export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void
   dxfInput.addEventListener('change', async () => {
     const file = dxfInput.files?.[0];
     if (!file) return;
-    const text = await file.text();
+    const text = decodeDxf(await file.arrayBuffer());
     const outline = loadContourFromDxf(text);
     if (outline) {
       store.setPlot({ outline });
@@ -132,12 +135,18 @@ export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void
   pdf.addEventListener('click', () => exportPdf(scene));
 
   // синхронизация состояния кнопок-переключателей
+  const toggle = (btn: HTMLButtonElement, on: boolean): void => {
+    btn.classList.toggle('btn--active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  };
   const refresh = (): void => {
-    grid.classList.toggle('btn--active', store.settings.showGrid);
-    zones.classList.toggle('btn--active', store.settings.showZones);
-    snap.classList.toggle('btn--active', store.settings.snap);
+    toggle(grid, store.settings.showGrid);
+    toggle(zones, store.settings.showZones);
+    toggle(snap, store.settings.snap);
     step05.classList.toggle('seg__opt--on', store.settings.gridStep === 0.5);
+    step05.setAttribute('aria-pressed', String(store.settings.gridStep === 0.5));
     step1.classList.toggle('seg__opt--on', store.settings.gridStep === 1);
+    step1.setAttribute('aria-pressed', String(store.settings.gridStep === 1));
   };
   refresh();
   return refresh;

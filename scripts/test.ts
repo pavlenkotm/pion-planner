@@ -1,0 +1,116 @@
+// Тесты ядра: тесселяция DXF, правила расстановки, импорт контура, блоки, кодировка.
+// Запуск: npm test
+// автор: pavlenkotm
+
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { parseDxf, decodeDxf } from '../src/dxf/parser';
+import { flattenEntities, simplify } from '../src/dxf/flatten';
+import { loadContourFromDxf } from '../src/render/contour';
+import { polygonArea } from '../src/geometry/polygon';
+import { loadDefs } from '../src/model/loadDefs';
+import { evaluate, hasConflict } from '../src/model/rules';
+import type { Instance } from '../src/model/types';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SOURCE = join(HERE, '..', 'source');
+
+let passed = 0;
+let failed = 0;
+function ok(name: string, cond: boolean): void {
+  if (cond) {
+    passed += 1;
+  } else {
+    failed += 1;
+    console.error('FAIL ' + name);
+  }
+}
+
+// ── тесселяция ──────────────────────────────────────────────
+const square = [
+  { x: 0, y: 0 },
+  { x: 1000, y: 0 },
+  { x: 1000, y: 1000 },
+  { x: 0, y: 1000 },
+  { x: 0, y: 0 },
+];
+ok('simplify не схлопывает замкнутый контур', simplify(square, 3).length >= 4);
+
+const rectDxf = [
+  '0', 'SECTION', '2', 'ENTITIES',
+  '0', 'LWPOLYLINE', '8', '0', '90', '4', '70', '1',
+  '10', '0', '20', '0', '10', '5000', '20', '0', '10', '5000', '20', '4000', '10', '0', '20', '4000',
+  '0', 'ENDSEC', '0', 'EOF',
+].join('\r\n');
+const rectFlat = flattenEntities(parseDxf(rectDxf), { tolerance: 5 })[0];
+ok('замкнутый LWPOLYLINE сохраняет точки', !!rectFlat && rectFlat.points.length >= 4);
+ok('площадь прямоугольника ~20 м²', !!rectFlat && Math.abs(polygonArea(rectFlat.points) / 1e6 - 20) < 0.1);
+
+function bulgeApex(bulge: number): number {
+  const d = ['0', 'SECTION', '2', 'ENTITIES', '0', 'LWPOLYLINE', '8', '0', '90', '2', '70', '0',
+    '10', '0', '20', '0', '42', String(bulge), '10', '1000', '20', '0', '0', 'ENDSEC', '0', 'EOF'].join('\r\n');
+  const f = flattenEntities(parseDxf(d), { tolerance: 0 })[0];
+  let my = 0;
+  for (const p of f.points) if (Math.abs(p.y) > Math.abs(my)) my = p.y;
+  return my;
+}
+ok('bulge зеркальный по знаку', Math.sign(bulgeApex(1)) === -Math.sign(bulgeApex(-1)) && Math.abs(bulgeApex(1)) > 100);
+
+// ── блоки (INSERT) ──────────────────────────────────────────
+const insDxf = [
+  '0', 'SECTION', '2', 'BLOCKS',
+  '0', 'BLOCK', '2', 'B', '10', '0', '20', '0',
+  '0', 'LINE', '8', '0', '10', '0', '20', '0', '11', '100', '21', '0',
+  '0', 'ENDBLK',
+  '0', 'ENDSEC',
+  '0', 'SECTION', '2', 'ENTITIES',
+  '0', 'INSERT', '2', 'B', '10', '1000', '20', '2000', '50', '90',
+  '0', 'ENDSEC', '0', 'EOF',
+].join('\r\n');
+const insEnts = parseDxf(insDxf);
+const insLine = insEnts.find((e) => e.type === 'LINE') as { x1: number; y1: number; x2: number; y2: number } | undefined;
+ok('INSERT подставляет и поворачивает блок',
+  !!insLine && Math.abs(insLine.x1 - 1000) < 1 && Math.abs(insLine.y1 - 2000) < 1 &&
+  Math.abs(insLine.x2 - 1000) < 1 && Math.abs(insLine.y2 - 2100) < 1);
+
+// ── кодировка ───────────────────────────────────────────────
+ok('decodeDxf: UTF-8 проходит как есть', decodeDxf(new TextEncoder().encode('Системный слой')) === 'Системный слой');
+ok('decodeDxf: cp1251 распознаётся', decodeDxf(new Uint8Array([0xcf, 0xeb, 0xe0, 0xed])) === 'План');
+
+// ── импорт контура ──────────────────────────────────────────
+for (const f of ['104014-2 _ Карусель Кувшинка.dxf', '105771.00.00 ПП _ Спираль.dxf', '107271 _ Горка Чаща.dxf']) {
+  const o = loadContourFromDxf(decodeDxf(readFileSync(join(SOURCE, f))));
+  ok('контур ' + f.slice(0, 10) + ' площадь > 5 м²', !!o && polygonArea(o) / 1e6 > 5);
+}
+
+// ── правила расстановки ─────────────────────────────────────
+const defs = loadDefs();
+const byId = new Map(defs.map((d) => [d.id, d]));
+const id = (cat: string): string => defs.find((d) => d.category === cat)!.id;
+let seq = 0;
+const mk = (defId: string, x: number, y: number, r = 0): Instance => ({ uid: `u${++seq}`, defId, x, y, rotation: r });
+const zoneConf = (i: Instance[]): boolean => [...evaluate(i, byId, null).values()].some((s) => s.zoneConflicts.size > 0);
+const bodyConf = (i: Instance[]): boolean => [...evaluate(i, byId, null).values()].some((s) => s.bodyConflict);
+const bodyInZone = (i: Instance[]): boolean => [...evaluate(i, byId, null).values()].some((s) => s.bodyInZone);
+
+ok('качели×песочница ПП — запрет', zoneConf([mk(id('Качели'), 0, 0), mk(id('Песочница'), 5000, 0)]));
+ok('песочница×песочница ПП — разрешено', !zoneConf([mk(id('Песочница'), 0, 0), mk(id('Песочница'), 4000, 0)]));
+ok('горка×песочница ПП — запрет', zoneConf([mk(id('Горка'), 0, 0), mk(id('Песочница'), 3500, 0)]));
+ok('тела в одной точке — запрет', bodyConf([mk(id('Качели'), 0, 0), mk(id('Качели'), 0, 0)]));
+ok('тело скамьи в строгой ЗП качелей — запрет', bodyInZone([mk(id('Качели'), 0, 0), mk(id('Скамья'), 0, 0)]));
+ok('далеко — без конфликтов', !hasConflictAny([mk(id('Качели'), 0, 0), mk(id('Песочница'), 30000, 0)]));
+
+// контур: внутри/снаружи
+const plot = { outline: [{ x: -6000, y: -6000 }, { x: 6000, y: -6000 }, { x: 6000, y: 6000 }, { x: -6000, y: 6000 }] };
+const inside = evaluate([mk(id('Скамья'), 0, 0)], byId, plot);
+ok('скамья внутри контура — не «снаружи»', ![...inside.values()][0].outside);
+const outside = evaluate([mk(id('Скамья'), 20000, 0)], byId, plot);
+ok('скамья вне контура — «снаружи»', [...outside.values()][0].outside);
+
+function hasConflictAny(i: Instance[]): boolean {
+  return [...evaluate(i, byId, null).values()].some(hasConflict);
+}
+
+console.log(`\nТесты: ${passed} пройдено, ${failed} провалено`);
+if (failed > 0) process.exit(1);
