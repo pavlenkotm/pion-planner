@@ -10,13 +10,13 @@
 
 import type { EquipmentDef, Instance, LayerKind, Plot } from './types';
 import type { Point } from '../geometry/types';
-import { convexOverlap, polygonInsidePolygon, transformAll } from '../geometry/polygon';
+import { regionsOverlap, ringsInsidePolygon, transformAll } from '../geometry/polygon';
 import { isStrictZone } from './layers';
 
-export interface PlacedHulls {
+export interface PlacedRegions {
   uid: string;
-  body: Point[];
-  zones: { kind: LayerKind; hull: Point[] }[];
+  body: Point[][];
+  zones: { kind: LayerKind; rings: Point[][] }[];
 }
 
 export interface UidStatus {
@@ -28,14 +28,14 @@ export interface UidStatus {
 
 export type Evaluation = Map<string, UidStatus>;
 
-export function placeHulls(inst: Instance, def: EquipmentDef): PlacedHulls {
+const place = (rings: Point[][], inst: Instance): Point[][] =>
+  rings.map((r) => transformAll(r, inst.rotation, inst.x, inst.y));
+
+export function placeRegions(inst: Instance, def: EquipmentDef): PlacedRegions {
   return {
     uid: inst.uid,
-    body: transformAll(def.bodyHull, inst.rotation, inst.x, inst.y),
-    zones: def.zones.map((z) => ({
-      kind: z.kind,
-      hull: transformAll(z.hull, inst.rotation, inst.x, inst.y),
-    })),
+    body: place(def.body, inst),
+    zones: def.zones.map((z) => ({ kind: z.kind, rings: place(z.rings, inst) })),
   };
 }
 
@@ -49,12 +49,12 @@ export function evaluate(
   plot: Plot | null,
 ): Evaluation {
   const result: Evaluation = new Map();
-  const placed: PlacedHulls[] = [];
+  const placed: PlacedRegions[] = [];
 
   for (const inst of instances) {
     const def = defsById.get(inst.defId);
     if (!def) continue;
-    placed.push(placeHulls(inst, def));
+    placed.push(placeRegions(inst, def));
     result.set(inst.uid, emptyStatus());
   }
 
@@ -66,7 +66,7 @@ export function evaluate(
       const sb = result.get(b.uid)!;
 
       // правило 1: тело vs тело
-      if (convexOverlap(a.body, b.body)) {
+      if (regionsOverlap(a.body, b.body)) {
         sa.bodyConflict = true;
         sb.bodyConflict = true;
       }
@@ -75,7 +75,7 @@ export function evaluate(
       for (const za of a.zones) {
         for (const zb of b.zones) {
           if (!(isStrictZone(za.kind) || isStrictZone(zb.kind))) continue;
-          if (convexOverlap(za.hull, zb.hull)) {
+          if (regionsOverlap(za.rings, zb.rings)) {
             sa.zoneConflicts.add(za.kind);
             sb.zoneConflicts.add(zb.kind);
           }
@@ -83,10 +83,10 @@ export function evaluate(
       }
 
       // правило 5: строгая ЗП должна быть свободна и от тел другого оборудования
-      if (a.zones.some((z) => isStrictZone(z.kind) && convexOverlap(z.hull, b.body))) {
+      if (a.zones.some((z) => isStrictZone(z.kind) && regionsOverlap(z.rings, b.body))) {
         sb.bodyInZone = true;
       }
-      if (b.zones.some((z) => isStrictZone(z.kind) && convexOverlap(z.hull, a.body))) {
+      if (b.zones.some((z) => isStrictZone(z.kind) && regionsOverlap(z.rings, a.body))) {
         sa.bodyInZone = true;
       }
     }
@@ -97,8 +97,8 @@ export function evaluate(
     for (const p of placed) {
       const st = result.get(p.uid)!;
       const inside =
-        polygonInsidePolygon(p.body, plot.outline) &&
-        p.zones.every((z) => polygonInsidePolygon(z.hull, plot.outline));
+        ringsInsidePolygon(p.body, plot.outline) &&
+        p.zones.every((z) => ringsInsidePolygon(z.rings, plot.outline));
       if (!inside) st.outside = true;
     }
   }

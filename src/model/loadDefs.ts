@@ -8,14 +8,15 @@ import type { EquipmentDef } from './types';
 import type { Point } from '../geometry/types';
 
 const flipPts = (pts: Point[]): Point[] => pts.map((p) => ({ x: p.x, y: -p.y }));
+const flipRings = (rings: Point[][]): Point[][] => rings.map(flipPts);
 
 export function loadDefs(): EquipmentDef[] {
   const defs = raw as unknown as EquipmentDef[];
   return defs.map((d) => ({
     ...d,
     render: d.render.map((p) => ({ ...p, points: flipPts(p.points) })),
-    bodyHull: flipPts(d.bodyHull),
-    zones: d.zones.map((z) => ({ ...z, hull: flipPts(z.hull) })),
-    displayZones: d.displayZones.map((z) => ({ ...z, hull: flipPts(z.hull) })),
+    body: flipRings(d.body),
+    zones: d.zones.map((z) => ({ ...z, rings: flipRings(z.rings) })),
+    displayZones: d.displayZones.map((z) => ({ ...z, rings: flipRings(z.rings) })),
   }));
 }

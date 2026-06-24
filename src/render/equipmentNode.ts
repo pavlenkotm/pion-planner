@@ -6,6 +6,7 @@ import Konva from 'konva';
 import type { EquipmentDef, LayerKind } from '../model/types';
 import type { UidStatus } from '../model/rules';
 import type { Point } from '../geometry/types';
+import { convexHull } from '../geometry/polygon';
 import { COLORS, STROKE } from './theme';
 
 const CELL_MM = 160; // шаг точечной заливки зон, мм
@@ -50,25 +51,29 @@ export function buildInstanceGroup(def: EquipmentDef, uid: string): Konva.Group 
 
   const { blue } = patterns();
 
-  // зоны падения (под телом)
+  // зоны падения (под телом) — по реальным кольцам, поэтому вогнутые формы
+  // заливаются корректно
   const zonesGroup = new Konva.Group({ name: 'zones' });
   for (const dz of def.displayZones) {
-    const line = new Konva.Line({
-      name: 'zone',
-      points: flat(dz.hull),
-      closed: true,
-      fill: COLORS.zoneFill,
-      fillPatternImage: blue,
-      fillPatternRepeat: 'repeat',
-      fillPatternScale: patternScale,
-      fillPriority: 'pattern',
-      stroke: COLORS.zoneStroke,
-      strokeWidth: STROKE.zone,
-      strokeScaleEnabled: false,
-      listening: false,
-    });
-    line.setAttr('covers', dz.covers);
-    zonesGroup.add(line);
+    for (const ring of dz.rings) {
+      if (ring.length < 3) continue;
+      const line = new Konva.Line({
+        name: 'zone',
+        points: flat(ring),
+        closed: true,
+        fill: COLORS.zoneFill,
+        fillPatternImage: blue,
+        fillPatternRepeat: 'repeat',
+        fillPatternScale: patternScale,
+        fillPriority: 'pattern',
+        stroke: COLORS.zoneStroke,
+        strokeWidth: STROKE.zone,
+        strokeScaleEnabled: false,
+        listening: false,
+      });
+      line.setAttr('covers', dz.covers);
+      zonesGroup.add(line);
+    }
   }
   group.add(zonesGroup);
 
@@ -94,10 +99,10 @@ export function buildInstanceGroup(def: EquipmentDef, uid: string): Konva.Group 
       ctx.strokeShape(shape);
     },
   });
-  // зона захвата для выделения/перетаскивания по всему габариту тела
+  // зона захвата для выделения/перетаскивания — выпуклая оболочка тела
   const hit = new Konva.Line({
     name: 'hit',
-    points: flat(def.bodyHull),
+    points: flat(convexHull(def.body.flat())),
     closed: true,
     fill: 'rgba(0,0,0,0.001)',
     listening: true,
@@ -149,7 +154,7 @@ export function renderThumbnail(def: EquipmentDef, size = 104): string {
     if (p.x > maxX) maxX = p.x;
     if (p.y > maxY) maxY = p.y;
   };
-  for (const dz of def.displayZones) dz.hull.forEach(consider);
+  for (const dz of def.displayZones) for (const ring of dz.rings) ring.forEach(consider);
   for (const path of def.render) if (path.kind === 'body') path.points.forEach(consider);
   if (!Number.isFinite(minX)) return c.toDataURL();
 
@@ -167,13 +172,15 @@ export function renderThumbnail(def: EquipmentDef, size = 104): string {
   ctx.strokeStyle = COLORS.zoneStroke;
   ctx.lineWidth = 1;
   for (const dz of def.displayZones) {
-    if (dz.hull.length < 3) continue;
-    ctx.beginPath();
-    ctx.moveTo(tx(dz.hull[0].x), ty(dz.hull[0].y));
-    for (const p of dz.hull.slice(1)) ctx.lineTo(tx(p.x), ty(p.y));
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    for (const ring of dz.rings) {
+      if (ring.length < 3) continue;
+      ctx.beginPath();
+      ctx.moveTo(tx(ring[0].x), ty(ring[0].y));
+      for (const p of ring.slice(1)) ctx.lineTo(tx(p.x), ty(p.y));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
   }
   // тело
   ctx.strokeStyle = COLORS.equipment;

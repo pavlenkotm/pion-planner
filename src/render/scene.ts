@@ -6,7 +6,7 @@ import Konva from 'konva';
 import type { Store } from '../state';
 import type { Instance } from '../model/types';
 import type { Point } from '../geometry/types';
-import { evaluate, placeHulls, type Evaluation } from '../model/rules';
+import { evaluate, placeRegions, type Evaluation } from '../model/rules';
 import { buildInstanceGroup, styleInstance } from './equipmentNode';
 import { COLORS } from './theme';
 
@@ -185,9 +185,9 @@ export class Scene {
       const def = this.store.defsById.get(inst.defId);
       if (!def) continue;
       // точный габарит по телу и реальным зонам падения (с учётом поворота)
-      const placed = placeHulls(inst, def);
-      placed.body.forEach(grow);
-      for (const z of placed.zones) z.hull.forEach(grow);
+      const placed = placeRegions(inst, def);
+      for (const ring of placed.body) ring.forEach(grow);
+      for (const z of placed.zones) for (const ring of z.rings) ring.forEach(grow);
     }
     return any ? b : null;
   }

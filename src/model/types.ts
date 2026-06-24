@@ -20,9 +20,10 @@ export interface DefPath {
   closed: boolean;
 }
 
+// Кольца — реальная форма региона (внешний контур и, при наличии, дыры).
 export interface DefZone {
   kind: LayerKind;
-  hull: Point[];
+  rings: Point[][];
 }
 
 // Зона для отрисовки. У горки это «ПП общее» (одно пятно), но в коллизиях
@@ -30,7 +31,7 @@ export interface DefZone {
 export interface DisplayZone {
   kind: LayerKind;
   covers: LayerKind[];
-  hull: Point[];
+  rings: Point[][];
 }
 
 // Запись справочника. Вся геометрия в мм, отцентрирована по центру тела.
@@ -41,7 +42,7 @@ export interface EquipmentDef {
   category: string;
   size: { w: number; h: number };
   render: DefPath[];
-  bodyHull: Point[];
+  body: Point[][];
   zones: DefZone[];
   displayZones: DisplayZone[];
 }

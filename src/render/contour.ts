@@ -6,51 +6,9 @@
 import { parseDxf } from '../dxf/parser';
 import { flattenEntities } from '../dxf/flatten';
 import { polygonArea, convexHull } from '../geometry/polygon';
+import { chainLoops, isClosedLoop } from '../geometry/rings';
 import { bboxOf } from '../geometry/types';
 import type { Point } from '../geometry/types';
-
-const TOL = 8; // мм, допуск совпадения концов
-
-function near(a: Point, b: Point): boolean {
-  return Math.abs(a.x - b.x) < TOL && Math.abs(a.y - b.y) < TOL;
-}
-
-function chainLoops(polys: Point[][]): Point[][] {
-  const used = new Array(polys.length).fill(false);
-  const loops: Point[][] = [];
-  for (let i = 0; i < polys.length; i++) {
-    if (used[i]) continue;
-    used[i] = true;
-    const chain = polys[i].slice();
-    let extended = true;
-    while (extended) {
-      extended = false;
-      const head = chain[0];
-      const tail = chain[chain.length - 1];
-      for (let j = 0; j < polys.length; j++) {
-        if (used[j]) continue;
-        const seg = polys[j];
-        const a = seg[0];
-        const b = seg[seg.length - 1];
-        // присоединяем сегмент и к хвосту, и к голове цепочки (в любом направлении)
-        if (near(tail, a)) chain.push(...seg.slice(1));
-        else if (near(tail, b)) chain.push(...seg.slice(0, -1).reverse());
-        else if (near(head, b)) chain.unshift(...seg.slice(0, -1));
-        else if (near(head, a)) chain.unshift(...seg.slice(1).reverse());
-        else continue;
-        used[j] = true;
-        extended = true;
-        break;
-      }
-    }
-    loops.push(chain);
-  }
-  return loops;
-}
-
-function isClosed(loop: Point[]): boolean {
-  return loop.length >= 3 && near(loop[0], loop[loop.length - 1]);
-}
 
 const MIN_AREA = 1000; // мм², отсекаем вырожденные петли
 
@@ -68,7 +26,7 @@ export function loadContourFromDxf(text: string): ContourResult {
   }
   const openPaths = flat.filter((f) => !f.closed).map((f) => f.points);
   for (const loop of chainLoops(openPaths)) {
-    if (isClosed(loop)) candidates.push(loop);
+    if (isClosedLoop(loop)) candidates.push(loop);
   }
 
   // берём кандидата с наибольшей площадью

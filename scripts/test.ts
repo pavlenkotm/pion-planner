@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { parseDxf, decodeDxf } from '../src/dxf/parser';
 import { flattenEntities, simplify } from '../src/dxf/flatten';
 import { loadContourFromDxf } from '../src/render/contour';
-import { polygonArea } from '../src/geometry/polygon';
+import { polygonArea, regionsOverlap } from '../src/geometry/polygon';
 import { loadDefs } from '../src/model/loadDefs';
 import { evaluate, hasConflict } from '../src/model/rules';
 import type { Instance } from '../src/model/types';
@@ -56,6 +56,20 @@ function bulgeApex(bulge: number): number {
   return my;
 }
 ok('bulge зеркальный по знаку', Math.sign(bulgeApex(1)) === -Math.sign(bulgeApex(-1)) && Math.abs(bulgeApex(1)) > 100);
+
+// ── пересечение регионов (вогнутые/кольца) ──────────────────
+const sq = (x: number, y: number, s: number) => [
+  { x, y },
+  { x: x + s, y },
+  { x: x + s, y: y + s },
+  { x, y: y + s },
+];
+ok('два раздельных квадрата не пересекаются', !regionsOverlap([sq(0, 0, 100)], [sq(500, 0, 100)]));
+ok('два налегающих квадрата пересекаются', regionsOverlap([sq(0, 0, 100)], [sq(50, 50, 100)]));
+// кольцо: внешний квадрат + внутренняя дыра
+const ring = [sq(0, 0, 1000), sq(300, 300, 400)];
+ok('объект в дырке кольца НЕ конфликтует', !regionsOverlap(ring, [sq(400, 400, 200)]));
+ok('объект на ободе кольца конфликтует', regionsOverlap(ring, [sq(200, 200, 200)]));
 
 // ── блоки (INSERT) ──────────────────────────────────────────
 const insDxf = [

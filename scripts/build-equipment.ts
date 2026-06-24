@@ -9,6 +9,7 @@ import { parseDxf, decodeDxf } from '../src/dxf/parser';
 import { flattenEntities, type FlatPath } from '../src/dxf/flatten';
 import { classifyLayer, isCollisionZone } from '../src/model/layers';
 import { convexHull } from '../src/geometry/polygon';
+import { chainRings } from '../src/geometry/rings';
 import { bboxOf } from '../src/geometry/types';
 import type { Point } from '../src/geometry/types';
 import type { DefPath, DefZone, DisplayZone, EquipmentDef, LayerKind } from '../src/model/types';
@@ -59,42 +60,46 @@ function buildDef(file: string): EquipmentDef {
   const cy = (bodyBox.minY + bodyBox.maxY) / 2;
   const shift = (p: Point): Point => ({ x: p.x - cx, y: p.y - cy });
 
+  type Seg = { points: Point[]; closed: boolean };
   const render: DefPath[] = [];
-  const zonePoints = new Map<LayerKind, Point[]>();
-  const bodyHullPoints: Point[] = [];
-  const unionPoints: Point[] = [];
+  const zonePaths = new Map<LayerKind, Seg[]>();
+  const bodyPaths: Seg[] = [];
+  const unionPaths: Seg[] = [];
 
   for (const f of flat) {
     const kind = classifyLayer(f.layer);
     const pts = f.points.map((p) => round(shift(p)));
+    const seg: Seg = { points: pts, closed: f.closed };
     render.push({ kind, layer: f.layer, points: pts, closed: f.closed });
-    if (kind === 'body') {
-      bodyHullPoints.push(...pts);
-    } else if (kind === 'fz-union') {
-      unionPoints.push(...pts);
-    } else if (isCollisionZone(kind)) {
-      if (!zonePoints.has(kind)) zonePoints.set(kind, []);
-      zonePoints.get(kind)!.push(...pts);
+    if (kind === 'body') bodyPaths.push(seg);
+    else if (kind === 'fz-union') unionPaths.push(seg);
+    else if (isCollisionZone(kind)) {
+      if (!zonePaths.has(kind)) zonePaths.set(kind, []);
+      zonePaths.get(kind)!.push(seg);
     }
   }
 
+  const roundRings = (rings: Point[][]): Point[][] => rings.map((r) => r.map(round));
+
   const zones: DefZone[] = [];
-  for (const [kind, pts] of zonePoints) {
-    const hull = convexHull(pts).map(round);
-    if (hull.length >= 3) zones.push({ kind, hull });
+  for (const [kind, segs] of zonePaths) {
+    const rings = roundRings(chainRings(segs));
+    if (rings.length) zones.push({ kind, rings });
   }
 
-  // зоны для отрисовки: если есть «ПП общее» — рисуем его одним пятном,
-  // иначе рисуем каждую коллизионную зону отдельно
+  // зоны для отрисовки: «ПП общее» одним регионом, иначе каждая зона отдельно
   let displayZones: DisplayZone[];
-  if (unionPoints.length) {
-    const hull = convexHull(unionPoints).map(round);
-    displayZones = [{ kind: 'fz-union', covers: zones.map((z) => z.kind), hull }];
+  if (unionPaths.length) {
+    const rings = roundRings(chainRings(unionPaths));
+    displayZones = [{ kind: 'fz-union', covers: zones.map((z) => z.kind), rings }];
   } else {
-    displayZones = zones.map((z) => ({ kind: z.kind, covers: [z.kind], hull: z.hull }));
+    displayZones = zones.map((z) => ({ kind: z.kind, covers: [z.kind], rings: z.rings }));
   }
 
-  const bodyHull = convexHull(bodyHullPoints).map(round);
+  // тело — единый выпуклый силуэт (footprint): быстро и устойчиво для правила
+  // «тела не пересекаются». Точная форма важна для зон падения, не для каркаса.
+  const bodyHull = convexHull(bodyPaths.flatMap((s) => s.points)).map(round);
+  const body = bodyHull.length >= 3 ? [bodyHull] : [];
   const { article, name } = parseName(file);
   const zoneKinds = new Set<LayerKind>(zones.map((z) => z.kind));
   const size = {
@@ -109,7 +114,7 @@ function buildDef(file: string): EquipmentDef {
     category: categoryFor(name, zoneKinds),
     size,
     render,
-    bodyHull,
+    body,
     zones,
     displayZones,
   };

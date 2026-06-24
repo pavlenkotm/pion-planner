@@ -130,6 +130,66 @@ export function polygonInsidePolygon(inner: Point[], outer: Point[]): boolean {
   return true;
 }
 
+// Точка внутри региона из нескольких колец (правило чётности — учитывает дыры).
+export function pointInRings(pt: Point, rings: Point[][]): boolean {
+  let inside = false;
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[i];
+      const b = ring[j];
+      if (a.y > pt.y !== b.y > pt.y && pt.x < ((b.x - a.x) * (pt.y - a.y)) / (b.y - a.y) + a.x) {
+        inside = !inside;
+      }
+    }
+  }
+  return inside;
+}
+
+function ringsBounds(rings: Point[][]): [number, number, number, number] {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const r of rings)
+    for (const p of r) {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    }
+  return [minX, minY, maxX, maxY];
+}
+
+// Перекрываются ли два региона (наборы колец). Корректно для вогнутых форм и
+// колец с дырами: проверяем пересечение рёбер и взаимное вложение вершин.
+export function regionsOverlap(a: Point[][], b: Point[][]): boolean {
+  if (!a.length || !b.length) return false;
+  // быстрый отсев по габаритам
+  const [aMinX, aMinY, aMaxX, aMaxY] = ringsBounds(a);
+  const [bMinX, bMinY, bMaxX, bMaxY] = ringsBounds(b);
+  if (aMaxX < bMinX || bMaxX < aMinX || aMaxY < bMinY || bMaxY < aMinY) return false;
+
+  for (const ra of a) {
+    for (let i = 0; i < ra.length; i++) {
+      const a1 = ra[i];
+      const a2 = ra[(i + 1) % ra.length];
+      for (const rb of b) {
+        for (let j = 0; j < rb.length; j++) {
+          if (segIntersect(a1, a2, rb[j], rb[(j + 1) % rb.length])) return true;
+        }
+      }
+    }
+  }
+  for (const ra of a) for (const p of ra) if (pointInRings(p, b)) return true;
+  for (const rb of b) for (const p of rb) if (pointInRings(p, a)) return true;
+  return false;
+}
+
+// Полностью ли регион (набор колец) лежит внутри контура.
+export function ringsInsidePolygon(rings: Point[][], outer: Point[]): boolean {
+  return rings.every((r) => polygonInsidePolygon(r, outer));
+}
+
 export function polygonArea(poly: Point[]): number {
   let area = 0;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
