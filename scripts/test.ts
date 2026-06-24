@@ -79,10 +79,26 @@ ok('decodeDxf: UTF-8 проходит как есть', decodeDxf(new TextEncode
 ok('decodeDxf: cp1251 распознаётся', decodeDxf(new Uint8Array([0xcf, 0xeb, 0xe0, 0xed])) === 'План');
 
 // ── импорт контура ──────────────────────────────────────────
-for (const f of ['104014-2 _ Карусель Кувшинка.dxf', '105771.00.00 ПП _ Спираль.dxf', '107271 _ Горка Чаща.dxf']) {
-  const o = loadContourFromDxf(decodeDxf(readFileSync(join(SOURCE, f))));
-  ok('контур ' + f.slice(0, 10) + ' площадь > 5 м²', !!o && polygonArea(o) / 1e6 > 5);
+function contourArea(text: string): number {
+  const r = loadContourFromDxf(text);
+  return 'outline' in r ? polygonArea(r.outline) / 1e6 : -1;
 }
+for (const f of ['104014-2 _ Карусель Кувшинка.dxf', '105771.00.00 ПП _ Спираль.dxf', '107271 _ Горка Чаща.dxf']) {
+  ok('контур ' + f.slice(0, 10) + ' площадь > 5 м²', contourArea(decodeDxf(readFileSync(join(SOURCE, f)))) > 5);
+}
+
+// контур, построенный сплайном на fit-точках (как при «рисовании по точкам»)
+const fitSplineDxf = [
+  '0', 'SECTION', '2', 'ENTITIES',
+  '0', 'SPLINE', '8', '0', '70', '1', '71', '3', '74', '4',
+  '11', '0', '21', '0', '11', '4000', '21', '0', '11', '4000', '21', '3000', '11', '0', '21', '3000',
+  '0', 'ENDSEC', '0', 'EOF',
+].join('\r\n');
+ok('контур из fit-point сплайна распознаётся', contourArea(fitSplineDxf) > 5);
+ok('пустой DXF -> ошибка no-geometry', (() => {
+  const r = loadContourFromDxf(['0', 'SECTION', '2', 'ENTITIES', '0', 'ENDSEC', '0', 'EOF'].join('\r\n'));
+  return 'error' in r && r.error === 'no-geometry';
+})());
 
 // ── правила расстановки ─────────────────────────────────────
 const defs = loadDefs();

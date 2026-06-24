@@ -42,13 +42,28 @@ export class PropertiesPanel {
     const def = inst && this.store.defsById.get(inst.defId);
     if (!inst || !def) return;
 
+    // имя/артикул/категория берутся из имён DXF-файлов — вставляем как текст,
+    // а не через innerHTML, чтобы исключить инъекцию разметки
     const head = document.createElement('div');
     head.className = 'props__head';
-    head.innerHTML =
-      '<div class="panel-title">Свойства</div>' +
-      `<div class="props__name">${def.name}</div>` +
-      `<div class="props__article">Артикул ${def.article} · ${(def.size.w / 1000).toFixed(2)}×${(def.size.h / 1000).toFixed(2)} м</div>` +
-      `<span class="tag">${def.category}</span>`;
+    const mkDiv = (cls: string, text: string): HTMLElement => {
+      const el = document.createElement('div');
+      el.className = cls;
+      el.textContent = text;
+      return el;
+    };
+    head.appendChild(mkDiv('panel-title', 'Свойства'));
+    head.appendChild(mkDiv('props__name', def.name));
+    head.appendChild(
+      mkDiv(
+        'props__article',
+        `Артикул ${def.article} · ${(def.size.w / 1000).toFixed(2)}×${(def.size.h / 1000).toFixed(2)} м`,
+      ),
+    );
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = def.category;
+    head.appendChild(tag);
     this.el.appendChild(head);
 
     // поворот

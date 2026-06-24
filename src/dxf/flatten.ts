@@ -113,23 +113,58 @@ function deBoor(u: number, degree: number, knots: number[], ctrl: { x: number; y
   return d[degree];
 }
 
-function flattenSpline(s: Extract<DxfEntity, { type: 'SPLINE' }>): Point[] {
-  if (s.ctrl.length < 2 || s.knots.length < 2) return s.ctrl.slice();
-  const degree = Math.min(s.degree, s.ctrl.length - 1);
-  // узлов должно хватать на зажатый B-сплайн: degree + ctrl + 1
-  if (s.knots.length < degree + s.ctrl.length + 1) return s.ctrl.slice();
-  const m = s.knots.length - 1;
-  const uMin = s.knots[degree];
-  const uMax = s.knots[m - degree];
-  if (!(uMax > uMin)) return s.ctrl.slice();
-  const steps = Math.max(16, Math.min(160, s.ctrl.length * 6));
-  const pts: Point[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const u = uMin + ((uMax - uMin) * i) / steps;
-    const uu = i === steps ? uMax - 1e-9 : u;
-    pts.push(deBoor(uu, degree, s.knots, s.ctrl));
+// Интерполяционная кривая Катмулла—Рома через опорные точки (для сплайнов,
+// заданных только fit-точками, как при «рисовании по точкам» в КОМПАС).
+function catmullRom(points: Point[], closed: boolean): Point[] {
+  const n = points.length;
+  if (n < 3) return points.slice();
+  const get = (i: number): Point =>
+    closed ? points[((i % n) + n) % n] : points[Math.max(0, Math.min(n - 1, i))];
+  const seg = 12;
+  const out: Point[] = [];
+  const last = closed ? n : n - 1;
+  for (let i = 0; i < last; i++) {
+    const p0 = get(i - 1);
+    const p1 = get(i);
+    const p2 = get(i + 1);
+    const p3 = get(i + 2);
+    for (let k = 0; k < seg; k++) {
+      const t = k / seg;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      out.push({
+        x: 0.5 * (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+        y: 0.5 * (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
+      });
+    }
   }
-  return pts;
+  out.push(get(last));
+  return out;
+}
+
+function flattenSpline(s: Extract<DxfEntity, { type: 'SPLINE' }>): Point[] {
+  const degree = Math.min(s.degree, Math.max(1, s.ctrl.length - 1));
+  // полноценный зажатый B-сплайн: узлов хватает на degree + ctrl + 1
+  const validBspline = s.ctrl.length >= 2 && s.knots.length >= s.ctrl.length + degree + 1;
+  if (validBspline) {
+    const m = s.knots.length - 1;
+    const uMin = s.knots[degree];
+    const uMax = s.knots[m - degree];
+    if (uMax > uMin) {
+      const steps = Math.max(16, Math.min(160, s.ctrl.length * 6));
+      const pts: Point[] = [];
+      for (let i = 0; i <= steps; i++) {
+        const u = uMin + ((uMax - uMin) * i) / steps;
+        const uu = i === steps ? uMax - 1e-9 : u;
+        pts.push(deBoor(uu, degree, s.knots, s.ctrl));
+      }
+      return pts;
+    }
+  }
+  // сплайн задан опорными (fit) точками — строим кривую через них
+  if (s.fit.length >= 2) return catmullRom(s.fit, s.closed);
+  if (s.ctrl.length >= 2) return s.ctrl.slice();
+  return [];
 }
 
 function flattenPolyline(verts: PolyVertex[], closed: boolean): Point[] {

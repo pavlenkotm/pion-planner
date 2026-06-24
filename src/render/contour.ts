@@ -25,22 +25,22 @@ function chainLoops(polys: Point[][]): Point[][] {
     let extended = true;
     while (extended) {
       extended = false;
-      const end = chain[chain.length - 1];
+      const head = chain[0];
+      const tail = chain[chain.length - 1];
       for (let j = 0; j < polys.length; j++) {
         if (used[j]) continue;
         const seg = polys[j];
-        if (near(end, seg[0])) {
-          chain.push(...seg.slice(1));
-          used[j] = true;
-          extended = true;
-          break;
-        }
-        if (near(end, seg[seg.length - 1])) {
-          chain.push(...seg.slice(0, -1).reverse());
-          used[j] = true;
-          extended = true;
-          break;
-        }
+        const a = seg[0];
+        const b = seg[seg.length - 1];
+        // присоединяем сегмент и к хвосту, и к голове цепочки (в любом направлении)
+        if (near(tail, a)) chain.push(...seg.slice(1));
+        else if (near(tail, b)) chain.push(...seg.slice(0, -1).reverse());
+        else if (near(head, b)) chain.unshift(...seg.slice(0, -1));
+        else if (near(head, a)) chain.unshift(...seg.slice(1).reverse());
+        else continue;
+        used[j] = true;
+        extended = true;
+        break;
       }
     }
     loops.push(chain);
@@ -48,22 +48,27 @@ function chainLoops(polys: Point[][]): Point[][] {
   return loops;
 }
 
+function isClosed(loop: Point[]): boolean {
+  return loop.length >= 3 && near(loop[0], loop[loop.length - 1]);
+}
+
 const MIN_AREA = 1000; // мм², отсекаем вырожденные петли
 
-// Возвращает контур площадки (экранное пространство, центрирован) либо null.
-export function loadContourFromDxf(text: string): Point[] | null {
-  const entities = parseDxf(text);
-  const flat = flattenEntities(entities, { tolerance: 5 });
-  if (!flat.length) return null;
+export type ContourResult = { outline: Point[] } | { error: 'no-geometry' | 'no-contour' };
 
-  // кандидаты: замкнутые пути + петли, сшитые из открытых сегментов
+// Распознаёт контур площадки из DXF (экранное пространство, центрирован).
+export function loadContourFromDxf(text: string): ContourResult {
+  const flat = flattenEntities(parseDxf(text), { tolerance: 5 });
+  if (!flat.length) return { error: 'no-geometry' };
+
+  // кандидаты: замкнутые пути + реально замкнувшиеся петли из открытых сегментов
   const candidates: Point[][] = [];
   for (const f of flat) {
     if (f.closed && f.points.length >= 3) candidates.push(f.points);
   }
   const openPaths = flat.filter((f) => !f.closed).map((f) => f.points);
   for (const loop of chainLoops(openPaths)) {
-    if (loop.length >= 3) candidates.push(loop);
+    if (isClosed(loop)) candidates.push(loop);
   }
 
   // берём кандидата с наибольшей площадью
@@ -77,16 +82,17 @@ export function loadContourFromDxf(text: string): Point[] | null {
     }
   }
 
-  // запасной вариант — выпуклая оболочка всех точек
-  if (!outline || outline.length < 3) {
-    outline = convexHull(flat.flatMap((f) => f.points));
+  // последняя попытка — выпуклая оболочка всех точек (может огрубить вогнутый контур)
+  if (!outline) {
+    const hull = convexHull(flat.flatMap((f) => f.points));
+    if (hull.length >= 3 && polygonArea(hull) > MIN_AREA) outline = hull;
   }
-  if (!outline || outline.length < 3) return null;
+  if (!outline) return { error: 'no-contour' };
 
   // отражаем по Y и центрируем
   const flipped = outline.map((p) => ({ x: p.x, y: -p.y }));
   const box = bboxOf(flipped);
   const cx = (box.minX + box.maxX) / 2;
   const cy = (box.minY + box.maxY) / 2;
-  return flipped.map((p) => ({ x: Math.round(p.x - cx), y: Math.round(p.y - cy) }));
+  return { outline: flipped.map((p) => ({ x: Math.round(p.x - cx), y: Math.round(p.y - cy) })) };
 }

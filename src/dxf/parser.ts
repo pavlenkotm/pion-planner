@@ -32,6 +32,7 @@ export type DxfEntity =
       degree: number;
       knots: number[];
       ctrl: { x: number; y: number }[];
+      fit: { x: number; y: number }[];
       closed: boolean;
     };
 
@@ -247,16 +248,22 @@ function buildEntity(type: string, body: Pair[]): DxfEntity | 'POLYLINE_START' |
       const flags = first(70) ?? 0;
       const knots: number[] = [];
       const ctrl: { x: number; y: number }[] = [];
-      let pendingX: number | null = null;
+      const fit: { x: number; y: number }[] = [];
+      let cx: number | null = null;
+      let fx: number | null = null;
       for (const g of body) {
         if (g.code === 40) knots.push(num(g.value));
-        else if (g.code === 10) pendingX = num(g.value);
-        else if (g.code === 20 && pendingX !== null) {
-          ctrl.push({ x: pendingX, y: num(g.value) });
-          pendingX = null;
+        else if (g.code === 10) cx = num(g.value);
+        else if (g.code === 20 && cx !== null) {
+          ctrl.push({ x: cx, y: num(g.value) });
+          cx = null;
+        } else if (g.code === 11) fx = num(g.value);
+        else if (g.code === 21 && fx !== null) {
+          fit.push({ x: fx, y: num(g.value) });
+          fx = null;
         }
       }
-      return { type: 'SPLINE', layer, degree, knots, ctrl, closed: (flags & 1) === 1 };
+      return { type: 'SPLINE', layer, degree, knots, ctrl, fit, closed: (flags & 1) === 1 };
     }
     default:
       return null;
@@ -342,6 +349,14 @@ function transformEntity(e: DxfEntity, c: InsertCtx): DxfEntity {
     case 'POLYLINE':
       return { type: 'POLYLINE', layer: e.layer, closed: e.closed, verts: e.verts.map((v) => ({ ...tp(v.x, v.y, c), bulge: v.bulge })) };
     case 'SPLINE':
-      return { type: 'SPLINE', layer: e.layer, degree: e.degree, knots: e.knots, closed: e.closed, ctrl: e.ctrl.map((p) => tp(p.x, p.y, c)) };
+      return {
+        type: 'SPLINE',
+        layer: e.layer,
+        degree: e.degree,
+        knots: e.knots,
+        closed: e.closed,
+        ctrl: e.ctrl.map((p) => tp(p.x, p.y, c)),
+        fit: e.fit.map((p) => tp(p.x, p.y, c)),
+      };
   }
 }

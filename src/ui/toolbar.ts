@@ -102,13 +102,15 @@ export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void
     const file = dxfInput.files?.[0];
     if (!file) return;
     const text = decodeDxf(await file.arrayBuffer());
-    const outline = loadContourFromDxf(text);
-    if (outline) {
-      store.setPlot({ outline });
+    const res = loadContourFromDxf(text);
+    if ('outline' in res) {
+      store.setPlot({ outline: res.outline });
       scene.drawPlot();
       scene.fit();
+    } else if (res.error === 'no-geometry') {
+      window.alert('В DXF не найдено линий, дуг или сплайнов. Сохраните контур в пространстве модели.');
     } else {
-      window.alert('Не удалось распознать контур в этом DXF.');
+      window.alert('Не удалось собрать замкнутый контур. Постройте площадку одной замкнутой полилинией или замкнутым сплайном.');
     }
     dxfInput.value = '';
   });
