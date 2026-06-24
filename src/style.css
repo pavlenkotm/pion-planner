@@ -185,6 +185,14 @@ button {
   border-color: transparent;
   background: transparent;
 }
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.btn:disabled:hover {
+  background: var(--panel);
+  border-color: var(--border);
+}
 .btn--ghost:hover {
   background: var(--panel-2);
 }

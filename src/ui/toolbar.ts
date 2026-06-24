@@ -64,7 +64,8 @@ export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void
   const projectBtn = button(ICONS.folder, 'Проект', 'Название площадки и объект');
   projectBtn.classList.add('btn--primary');
   const importBtn = button(ICONS.contour, 'Контур DXF', 'Загрузить контур площадки из DXF');
-  gPlot.append(projectBtn, importBtn);
+  const removeContour = button(ICONS.contourOff, '', 'Убрать контур площадки');
+  gPlot.append(projectBtn, importBtn, removeContour);
 
   // — файл —
   const gProj = document.createElement('div');
@@ -145,6 +146,12 @@ export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void
   });
 
   projectBtn.addEventListener('click', () => openProjectDialog(store));
+  removeContour.addEventListener('click', () => {
+    if (store.plot) {
+      store.setPlot(null);
+      scene.drawPlot();
+    }
+  });
   png.addEventListener('click', () => void exportPng(scene, store));
   pdf.addEventListener('click', () => void exportPdf(scene, store));
   dxf.addEventListener('click', () => exportDxf(store));
@@ -162,6 +169,7 @@ export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void
     step05.setAttribute('aria-pressed', String(store.settings.gridStep === 0.5));
     step1.classList.toggle('seg__opt--on', store.settings.gridStep === 1);
     step1.setAttribute('aria-pressed', String(store.settings.gridStep === 1));
+    removeContour.disabled = !store.plot;
   };
   refresh();
   return refresh;
