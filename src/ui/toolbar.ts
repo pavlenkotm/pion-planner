@@ -35,7 +35,7 @@ export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void
   const gView = document.createElement('div');
   gView.className = 'tool-group';
   const grid = button(ICONS.grid, 'Сетка', 'Показать/скрыть сетку');
-  const zones = button(ICONS.zones, 'Зоны падения', 'Показать/скрыть пространства падения');
+  const zones = button(ICONS.zones, 'Зоны падения', 'Показать/скрыть зоны падения');
   const snap = button(ICONS.magnet, 'Привязка', 'Привязка к сетке при перемещении');
   gView.append(grid, zones, snap);
 

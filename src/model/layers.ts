@@ -1,5 +1,5 @@
 // Классификация слоёв DXF по их названию.
-// Всё, что начинается с «ПП», — пространство падения; остальное — тело.
+// В исходных DXF слои зон падения начинаются с «ПП»; остальное — тело.
 // автор: pavlenkotm
 
 import type { LayerKind } from './types';
@@ -16,24 +16,24 @@ export function classifyLayer(name: string): LayerKind {
   return 'fz-other';
 }
 
-// Пространства падения, которые НЕЛЬЗЯ пересекать ни с каким другим ПП.
+// Зоны падения, которые НЕЛЬЗЯ пересекать ни с какой другой зоной падения.
 const STRICT: ReadonlySet<LayerKind> = new Set<LayerKind>(['fz-swing', 'fz-carousel', 'fz-slide']);
 
 export function isStrictZone(kind: LayerKind): boolean {
   return STRICT.has(kind);
 }
 
-// «ПП общее» нужно только для отрисовки и не участвует в проверке пересечений.
+// «ЗП общая» нужна только для отрисовки и не участвует в проверке пересечений.
 export function isCollisionZone(kind: LayerKind): boolean {
   return kind !== 'body' && kind !== 'fz-union';
 }
 
 export const ZONE_TITLES: Record<LayerKind, string> = {
   body: 'Конструкция',
-  'fz-swing': 'ПП качелей',
-  'fz-carousel': 'ПП карусели',
-  'fz-slide': 'ПП горки',
-  'fz-sandbox': 'ПП песочницы',
-  'fz-other': 'ПП прочее',
-  'fz-union': 'ПП общее',
+  'fz-swing': 'ЗП качелей',
+  'fz-carousel': 'ЗП карусели',
+  'fz-slide': 'ЗП горки',
+  'fz-sandbox': 'ЗП песочницы',
+  'fz-other': 'ЗП прочее',
+  'fz-union': 'ЗП общая',
 };

@@ -3,7 +3,7 @@
 
 import type { Point } from '../geometry/types';
 
-// Тип слоя. Тело (body) — сама конструкция; fz-* — пространства падения (ПП).
+// Тип слоя. Тело (body) — сама конструкция; fz-* — зоны падения.
 export type LayerKind =
   | 'body'
   | 'fz-swing' // ПП качелей
