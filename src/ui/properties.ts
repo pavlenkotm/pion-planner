@@ -195,6 +195,7 @@ export class PropertiesPanel {
     const uid = this.store.selectedUid;
     const st = uid && evaluation ? evaluation.get(uid) : undefined;
     if (!st) {
+      this.conflictBox.className = '';
       this.conflictBox.innerHTML = '';
       return;
     }
@@ -206,6 +207,7 @@ export class PropertiesPanel {
       msgs.push(`${ZONE_TITLES[kind]} пересекает зону падения другого оборудования.`);
     }
     if (!msgs.length) {
+      this.conflictBox.className = '';
       this.conflictBox.innerHTML = '';
       return;
     }

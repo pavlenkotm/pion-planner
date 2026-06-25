@@ -165,11 +165,9 @@ export class Scene {
       this.transformingUid = null;
       this.hideAngle();
       if (!node) return;
-      this.store.update(node.getAttr('uid'), {
-        x: node.x(),
-        y: node.y(),
-        rotation: node.rotation(),
-      });
+      let rot = node.rotation() % 360;
+      if (rot < 0) rot += 360;
+      this.store.update(node.getAttr('uid'), { x: node.x(), y: node.y(), rotation: rot });
     });
   }
 

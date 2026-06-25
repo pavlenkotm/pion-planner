@@ -181,6 +181,7 @@ export class Store {
       this.plot = { outline: outline.map((p: { x: number; y: number }) => ({ x: p.x, y: p.y })), rotation: rot };
     }
 
+    this.settings = { showGrid: true, gridStep: 1, showZones: true, snap: false };
     if (data.settings && typeof data.settings === 'object') {
       const s = data.settings;
       if (typeof s.showGrid === 'boolean') this.settings.showGrid = s.showGrid;
