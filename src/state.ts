@@ -2,6 +2,7 @@
 // автор: pavlenkotm
 
 import type { EquipmentDef, Instance, Plot } from './model/types';
+import type { Point } from './geometry/types';
 
 export interface Settings {
   showGrid: boolean;
@@ -98,8 +99,35 @@ export class Store {
     this.emit();
   }
 
-  setPlot(plot: Plot | null): void {
-    this.plot = plot;
+  setPlot(plot: { outline: Point[]; rotation?: number } | null): void {
+    this.plot = plot ? { outline: plot.outline, rotation: plot.rotation ?? 0 } : null;
+    this.emit();
+  }
+
+  rotatePlot(delta: number): void {
+    if (!this.plot) return;
+    const a = (delta * Math.PI) / 180;
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    const rotated = this.plot.outline.map((p) => ({ x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos }));
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const p of rotated) {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    }
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    let rot = (this.plot.rotation + delta) % 360;
+    if (rot < 0) rot += 360;
+    this.plot = {
+      outline: rotated.map((p) => ({ x: Math.round(p.x - cx), y: Math.round(p.y - cy) })),
+      rotation: rot,
+    };
     this.emit();
   }
 
@@ -149,7 +177,8 @@ export class Store {
     this.plot = null;
     const outline = data?.plot?.outline;
     if (Array.isArray(outline) && outline.length >= 3 && outline.every(validPoint)) {
-      this.plot = { outline: outline.map((p: { x: number; y: number }) => ({ x: p.x, y: p.y })) };
+      const rot = fin(data.plot.rotation) ? data.plot.rotation : 0;
+      this.plot = { outline: outline.map((p: { x: number; y: number }) => ({ x: p.x, y: p.y })), rotation: rot };
     }
 
     if (data.settings && typeof data.settings === 'object') {

@@ -9,6 +9,7 @@ import type { Store } from './state';
 import { computeStats, equipmentSpec } from './model/stats';
 import { evaluate, hasConflict } from './model/rules';
 import { buildLayoutDxf } from './dxfExport';
+import { bboxOf } from './geometry/types';
 
 function download(href: string, filename: string): void {
   const a = document.createElement('a');
@@ -108,6 +109,10 @@ async function buildDocumentCanvas(scene: Scene, store: Store, withTable: boolea
   ctx.textAlign = 'right';
   let ay = mm(9);
   const areaLines: string[] = [];
+  if (store.plot) {
+    const box = bboxOf(store.plot.outline);
+    areaLines.push(`Габарит: ${((box.maxX - box.minX) / 1000).toFixed(1)} × ${((box.maxY - box.minY) / 1000).toFixed(1)} м`);
+  }
   if (stats.plotM2 > 0) areaLines.push(`Площадь площадки: ${stats.plotM2.toFixed(1)} м²`);
   areaLines.push(`Покрытие (зоны падения): ${stats.coverM2.toFixed(1)} м²`);
   areaLines.push(`Изделий: ${stats.count}`);

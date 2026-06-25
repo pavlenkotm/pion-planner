@@ -56,7 +56,9 @@ export interface Instance {
   rotation: number;
 }
 
-// Контур площадки, загруженный из DXF (мм).
+// Контур площадки, загруженный из DXF (мм). outline уже повёрнут и
+// отцентрирован; rotation хранится для отображения текущего угла.
 export interface Plot {
   outline: Point[];
+  rotation: number;
 }

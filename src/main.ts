@@ -13,6 +13,7 @@ import { openProjectDialog } from './ui/projectDialog';
 import { ICONS } from './ui/icons';
 import { hasConflict, type Evaluation } from './model/rules';
 import { computeStats } from './model/stats';
+import { bboxOf } from './geometry/types';
 
 const AUTOSAVE_KEY = 'pion-planner-autosave';
 
@@ -155,10 +156,42 @@ function renderSummary(): void {
     r.append(l, v);
     statsEl.appendChild(r);
   };
-  if (stats.plotM2 > 0) row('Площадь площадки', `${stats.plotM2.toFixed(1)} м²`);
+  if (store.plot) {
+    const box = bboxOf(store.plot.outline);
+    row('Габарит площадки', `${((box.maxX - box.minX) / 1000).toFixed(1)} × ${((box.maxY - box.minY) / 1000).toFixed(1)} м`);
+    row('Площадь площадки', `${stats.plotM2.toFixed(1)} м²`);
+  }
   row('Покрытие (зоны)', `${stats.coverM2.toFixed(1)} м²`);
   row('Изделий', String(stats.count));
   card.appendChild(statsEl);
+
+  // поворот контура площадки
+  if (store.plot) {
+    const rotLabel = document.createElement('div');
+    rotLabel.className = 'summary__row';
+    const rl = document.createElement('span');
+    rl.textContent = 'Поворот контура';
+    const rv = document.createElement('b');
+    rv.textContent = `${Math.round(store.plot.rotation)}°`;
+    rotLabel.append(rl, rv);
+    statsEl.appendChild(rotLabel);
+
+    const rot = document.createElement('div');
+    rot.className = 'rotate-quick';
+    rot.style.gridTemplateColumns = 'repeat(4, 1fr)';
+    for (const [label, delta] of [['-90°', -90], ['-15°', -15], ['+15°', 15], ['+90°', 90]] as [string, number][]) {
+      const b = document.createElement('button');
+      b.className = 'btn';
+      b.type = 'button';
+      b.textContent = label;
+      b.addEventListener('click', () => {
+        store.rotatePlot(delta);
+        scene.drawPlot();
+      });
+      rot.appendChild(b);
+    }
+    card.appendChild(rot);
+  }
 
   summaryEl.appendChild(card);
 }

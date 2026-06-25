@@ -161,7 +161,7 @@ ok('тело скамьи в СВОБОДНОЙ ЗП песочницы — то
 ok('далеко — без конфликтов', !hasConflictAny([mk(id('Качели'), 0, 0), mk(id('Песочница'), 30000, 0)]));
 
 // контур: внутри/снаружи
-const plot = { outline: [{ x: -6000, y: -6000 }, { x: 6000, y: -6000 }, { x: 6000, y: 6000 }, { x: -6000, y: 6000 }] };
+const plot = { outline: [{ x: -6000, y: -6000 }, { x: 6000, y: -6000 }, { x: 6000, y: 6000 }, { x: -6000, y: 6000 }], rotation: 0 };
 const inside = evaluate([mk(id('Скамья'), 0, 0)], byId, plot);
 ok('скамья внутри контура — не «снаружи»', ![...inside.values()][0].outside);
 const outside = evaluate([mk(id('Скамья'), 20000, 0)], byId, plot);
@@ -174,7 +174,7 @@ function hasConflictAny(i: Instance[]): boolean {
 // ── спецификация и экспорт ──────────────────────────────────
 const spec = equipmentSpec([mk(id('Качели'), 0, 0), mk(id('Качели'), 9000, 0), mk(id('Скамья'), 0, 9000)], byId);
 ok('спецификация группирует по изделию', spec.length === 2 && spec.some((r) => r.category === 'Качели' && r.count === 2));
-const dxfOut = buildLayoutDxf([mk(id('Качели'), 1000, 2000)], byId, { outline: [{ x: -4000, y: -4000 }, { x: 4000, y: -4000 }, { x: 4000, y: 4000 }, { x: -4000, y: 4000 }] });
+const dxfOut = buildLayoutDxf([mk(id('Качели'), 1000, 2000)], byId, { outline: [{ x: -4000, y: -4000 }, { x: 4000, y: -4000 }, { x: 4000, y: 4000 }, { x: -4000, y: 4000 }], rotation: 0 });
 ok('DXF-выгрузка содержит полилинии и EOF', dxfOut.includes('LWPOLYLINE') && dxfOut.includes('Контур площадки') && dxfOut.trim().endsWith('EOF'));
 
 console.log(`\nТесты: ${passed} пройдено, ${failed} провалено`);
