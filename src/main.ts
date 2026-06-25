@@ -13,7 +13,7 @@ import { openProjectDialog } from './ui/projectDialog';
 import { ICONS } from './ui/icons';
 import { hasConflict, type Evaluation } from './model/rules';
 import { computeStats } from './model/stats';
-import { bboxOf } from './geometry/types';
+import { minAreaBox } from './geometry/polygon';
 
 const AUTOSAVE_KEY = 'pion-planner-autosave';
 
@@ -157,37 +157,96 @@ function renderSummary(): void {
     statsEl.appendChild(r);
   };
   if (store.plot) {
-    const box = bboxOf(store.plot.outline);
-    row('Габарит площадки', `${((box.maxX - box.minX) / 1000).toFixed(1)} × ${((box.maxY - box.minY) / 1000).toFixed(1)} м`);
+    // ориентированный габарит — реальные размеры даже у повёрнутой площадки
+    const gab = minAreaBox(store.plot.outline);
+    row('Габарит площадки', `${(gab.long / 1000).toFixed(1)} × ${(gab.short / 1000).toFixed(1)} м`);
     row('Площадь площадки', `${stats.plotM2.toFixed(1)} м²`);
   }
   row('Покрытие (зоны)', `${stats.coverM2.toFixed(1)} м²`);
   row('Изделий', String(stats.count));
   card.appendChild(statsEl);
 
-  // поворот контура площадки
+  // поворот контура площадки — поле + ползунок, как у изделий
   if (store.plot) {
-    const rotLabel = document.createElement('div');
-    rotLabel.className = 'summary__row';
-    const rl = document.createElement('span');
-    rl.textContent = 'Поворот контура';
-    const rv = document.createElement('b');
-    rv.textContent = `${Math.round(store.plot.rotation)}°`;
-    rotLabel.append(rl, rv);
-    statsEl.appendChild(rotLabel);
+    // живой предпросмотр во время перетаскивания (без записи в стор)
+    const preview = (target: number): void => {
+      if (!store.plot || !Number.isFinite(target)) return;
+      scene.previewPlotRotation(target - store.plot.rotation);
+    };
+    // фиксация угла в геометрию на отпускании / по кнопке
+    const commit = (target: number): void => {
+      if (!store.plot) return;
+      if (Number.isFinite(target)) {
+        let norm = target % 360;
+        if (norm < 0) norm += 360;
+        const delta = norm - store.plot.rotation;
+        if (Math.abs(delta) >= 1e-6) store.rotatePlot(delta);
+      }
+      scene.drawPlot(); // сбрасывает предпросмотр и рисует зафиксированный контур
+    };
+    const cur = Math.round(store.plot.rotation) % 360;
+
+    const rotField = document.createElement('div');
+    rotField.className = 'field';
+    rotField.innerHTML = '<label class="field__label">Поворот контура</label>';
+    const rotRow = document.createElement('div');
+    rotRow.className = 'field__row';
+
+    const suffix = document.createElement('div');
+    suffix.className = 'suffix';
+    suffix.style.width = '92px';
+    suffix.setAttribute('data-suffix', '°');
+    const rotNum = document.createElement('input');
+    rotNum.type = 'number';
+    rotNum.min = '0';
+    rotNum.max = '360';
+    rotNum.step = '1';
+    rotNum.value = String(cur);
+    rotNum.setAttribute('aria-label', 'Поворот контура, градусы');
+    suffix.appendChild(rotNum);
+
+    const rotRange = document.createElement('input');
+    rotRange.type = 'range';
+    rotRange.min = '0';
+    rotRange.max = '360';
+    rotRange.step = '1';
+    rotRange.value = String(cur);
+    rotRange.setAttribute('aria-label', 'Поворот контура ползунком, градусы');
+
+    // тянем ползунок — контур доворачивается вживую; геометрия пишется на
+    // отпускании (rotatePlot перестраивает точки — дорого делать на каждый шаг)
+    rotRange.addEventListener('input', () => {
+      rotNum.value = rotRange.value;
+      preview(parseFloat(rotRange.value));
+    });
+    rotRange.addEventListener('change', () => commit(parseFloat(rotRange.value)));
+    rotNum.addEventListener('input', () => {
+      let v = (parseFloat(rotNum.value) || 0) % 360;
+      if (v < 0) v += 360;
+      rotRange.value = String(v);
+      preview(v);
+    });
+    rotNum.addEventListener('change', () => commit(parseFloat(rotNum.value) || 0));
+
+    rotRow.append(suffix, rotRange);
+    rotField.appendChild(rotRow);
+    card.appendChild(rotField);
 
     const rot = document.createElement('div');
     rot.className = 'rotate-quick';
-    rot.style.gridTemplateColumns = 'repeat(4, 1fr)';
-    for (const [label, delta] of [['-90°', -90], ['-15°', -15], ['+15°', 15], ['+90°', 90]] as [string, number][]) {
+    const quick: [string, () => void][] = [
+      ['-90°', () => commit((store.plot?.rotation ?? 0) - 90)],
+      ['-15°', () => commit((store.plot?.rotation ?? 0) - 15)],
+      ['0°', () => commit(0)],
+      ['+15°', () => commit((store.plot?.rotation ?? 0) + 15)],
+      ['+90°', () => commit((store.plot?.rotation ?? 0) + 90)],
+    ];
+    for (const [label, fn] of quick) {
       const b = document.createElement('button');
       b.className = 'btn';
       b.type = 'button';
       b.textContent = label;
-      b.addEventListener('click', () => {
-        store.rotatePlot(delta);
-        scene.drawPlot();
-      });
+      b.addEventListener('click', fn);
       rot.appendChild(b);
     }
     card.appendChild(rot);
@@ -237,6 +296,9 @@ function rotateSelected(delta: number): void {
 }
 
 window.addEventListener('keydown', (e) => {
+  // пока открыт модальный диалог — он сам обрабатывает клавиши; глобальные
+  // хоткеи холста (Delete, [ ], Esc, Ctrl+Z) не должны срабатывать за ним
+  if (document.querySelector('.modal-overlay')) return;
   const tag = (document.activeElement?.tagName ?? '').toLowerCase();
   if (tag === 'input' || tag === 'textarea') return;
   // отмена/повтор (раскладко-независимо по e.code)
@@ -284,3 +346,6 @@ if (store.instances.length || store.plot) scene.fit();
 if (import.meta.env.DEV) {
   (window as unknown as Record<string, unknown>).__pion = { store, scene };
 }
+
+// при горячей перезагрузке снимаем глобальные слушатели прежней сцены
+import.meta.hot?.dispose(() => scene.destroy());

@@ -241,6 +241,11 @@ export class Store {
     this.instances = [];
     this.selectedUid = null;
     this.seq = 0;
+    // история относится к прежней сцене — после загрузки она недействительна
+    this.undoStack = [];
+    this.redoStack = [];
+    this.lastKey = null;
+    this.lastTime = 0;
 
     const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
     const validPoint = (p: unknown): p is { x: number; y: number } =>

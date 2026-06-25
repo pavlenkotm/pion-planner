@@ -7,20 +7,13 @@ import { parseContourCandidates, finalizeContour } from '../render/contour';
 import { bboxOf } from '../geometry/types';
 import { showToast } from './toast';
 
-const UNIT_OPTIONS: { label: string; scale: number }[] = [
-  { label: 'Миллиметры', scale: 1 },
-  { label: 'Сантиметры', scale: 10 },
-  { label: 'Метры', scale: 1000 },
-  { label: 'Дюймы', scale: 25.4 },
-  { label: 'Футы', scale: 304.8 },
+const UNIT_OPTIONS: { label: string; scale: number; short: string }[] = [
+  { label: 'Миллиметры', scale: 1, short: 'мм' },
+  { label: 'Метры', scale: 1000, short: 'м' },
 ];
 
 function defaultScale(insUnits: number): number {
-  if (insUnits === 6) return 1000;
-  if (insUnits === 5) return 10;
-  if (insUnits === 1) return 25.4;
-  if (insUnits === 2) return 304.8;
-  return 1;
+  return insUnits === 6 ? 1000 : 1; // метры или (по умолчанию) миллиметры
 }
 
 export function openImportDialog(text: string, store: Store, scene: Scene): void {
@@ -31,7 +24,16 @@ export function openImportDialog(text: string, store: Store, scene: Scene): void
     return;
   }
   const candidates = preview.candidates.slice(0, 8);
+  const maxRaw = Math.max(
+    ...candidates.map((c) => {
+      const b = bboxOf(c.outline);
+      return Math.max(b.maxX - b.minX, b.maxY - b.minY);
+    }),
+  );
   let scale = defaultScale(preview.insUnits);
+  // $INSUNITS у КОМПАС-экспорта часто врёт (объявлены метры, а чертёж в мм):
+  // если при выбранной единице сторона площадки получается больше 1000 м — это мм
+  if ((maxRaw * scale) / 1000 > 1000) scale = 1;
   let chosen = 0;
 
   const overlay = document.createElement('div');
@@ -48,7 +50,7 @@ export function openImportDialog(text: string, store: Store, scene: Scene): void
 
   const unitLabel = document.createElement('label');
   unitLabel.className = 'field__label';
-  unitLabel.textContent = 'Единицы чертежа';
+  unitLabel.textContent = 'В каких единицах нарисован чертёж';
   const unitSelect = document.createElement('select');
   unitSelect.className = 'modal__input';
   for (const u of UNIT_OPTIONS) {
@@ -82,14 +84,32 @@ export function openImportDialog(text: string, store: Store, scene: Scene): void
     list.appendChild(row);
   });
 
+  const warn = document.createElement('div');
+  warn.className = 'import-warning';
+  warn.style.display = 'none';
+
   const refreshLabels = (): void => {
+    const short = UNIT_OPTIONS.find((u) => u.scale === scale)?.short ?? 'ед';
+    let maxSideM = 0;
     candidates.forEach((c, i) => {
       const box = bboxOf(c.outline);
-      const w = ((box.maxX - box.minX) * scale) / 1000;
-      const h = ((box.maxY - box.minY) * scale) / 1000;
+      const rawW = box.maxX - box.minX; // габарит в единицах файла = выбранная единица
+      const rawH = box.maxY - box.minY;
+      const w = (rawW * scale) / 1000; // итог в метрах (рабочая единица плана)
+      const h = (rawH * scale) / 1000;
       const area = (c.area * scale * scale) / 1e6;
-      labelEls[i].textContent = `Контур ${i + 1}: ${w.toFixed(1)} × ${h.toFixed(1)} м · ${area.toFixed(1)} м²`;
+      maxSideM = Math.max(maxSideM, w, h);
+      labelEls[i].textContent =
+        `Контур ${i + 1}: ${w.toFixed(1)} × ${h.toFixed(1)} м · ${area.toFixed(1)} м² ` +
+        `(в файле ${rawW.toFixed(1)} × ${rawH.toFixed(1)} ${short})`;
     });
+    // неправдоподобный размер — почти всегда не та единица (чертёж в мм)
+    if (maxSideM > 1000) {
+      warn.textContent = `Похоже, выбраны не те единицы: площадка получается ${maxSideM.toFixed(0)} м. Обычно чертёж рисуют в миллиметрах.`;
+      warn.style.display = '';
+    } else {
+      warn.style.display = 'none';
+    }
   };
   refreshLabels();
 
@@ -110,7 +130,7 @@ export function openImportDialog(text: string, store: Store, scene: Scene): void
   ok.textContent = 'Загрузить';
   actions.append(cancel, ok);
 
-  modal.append(title, unitLabel, unitSelect, listLabel, list, actions);
+  modal.append(title, unitLabel, unitSelect, warn, listLabel, list, actions);
   overlay.appendChild(modal);
 
   const close = (): void => {
@@ -126,7 +146,8 @@ export function openImportDialog(text: string, store: Store, scene: Scene): void
     close();
   };
   const onKey = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape') close();
+    // см. projectDialog: гасим всплытие, чтобы Escape не снял выделение за диалогом
+    if (e.key === 'Escape') { e.stopPropagation(); close(); }
   };
 
   overlay.addEventListener('mousedown', (e) => {

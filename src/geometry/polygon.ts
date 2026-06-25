@@ -210,6 +210,39 @@ export function ringsInsidePolygon(rings: Point[][], outer: Point[]): boolean {
   return rings.every((r) => polygonInsidePolygon(insetRing(r, 2), outer));
 }
 
+// Габаритный прямоугольник минимальной площади (метод вращающихся опор по
+// выпуклой оболочке). Даёт реальные размеры площадки даже после поворота, в
+// отличие от осевого bbox. Возвращает стороны (большую и меньшую) в тех же
+// единицах, что и точки.
+export function minAreaBox(points: Point[]): { long: number; short: number } {
+  const hull = convexHull(points);
+  if (hull.length < 2) return { long: 0, short: 0 };
+  let best = { w: Infinity, h: Infinity, area: Infinity };
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i];
+    const c = hull[(i + 1) % hull.length];
+    const len = Math.hypot(c.x - a.x, c.y - a.y) || 1;
+    const ux = (c.x - a.x) / len;
+    const uy = (c.y - a.y) / len;
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (const p of hull) {
+      const u = p.x * ux + p.y * uy;
+      const v = -p.x * uy + p.y * ux;
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+    const w = maxU - minU;
+    const h = maxV - minV;
+    if (w * h < best.area) best = { w, h, area: w * h };
+  }
+  return { long: Math.max(best.w, best.h), short: Math.min(best.w, best.h) };
+}
+
 export function polygonArea(poly: Point[]): number {
   let area = 0;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {

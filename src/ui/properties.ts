@@ -213,7 +213,7 @@ export class PropertiesPanel {
     }
     this.conflictBox.className = 'conflict-list';
     this.conflictBox.innerHTML =
-      '<div class="conflict-list__title">Нарушения правил</div>' +
+      '<div class="conflict-list__title">Внимание !</div>' +
       msgs.map((m) => `<div class="conflict-item">${m}</div>`).join('');
   }
 }

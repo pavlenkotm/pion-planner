@@ -57,8 +57,10 @@ export function openProjectDialog(store: Store): void {
     close();
   };
   const onKey = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape') close();
-    if (e.key === 'Enter') save();
+    // гасим всплытие, иначе после удаления оверлея событие дойдёт до window
+    // и глобальный обработчик снимет выделение «за» закрытым диалогом
+    if (e.key === 'Escape') { e.stopPropagation(); close(); }
+    if (e.key === 'Enter') { e.stopPropagation(); save(); }
   };
 
   overlay.addEventListener('mousedown', (e) => {

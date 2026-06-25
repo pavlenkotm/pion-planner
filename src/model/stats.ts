@@ -34,7 +34,9 @@ function unionAreaM2(regions: Point[][][]): number {
   const w = box.maxX - box.minX;
   const h = box.maxY - box.minY;
   if (!(w > 0) || !(h > 0)) return 0;
-  const cell = Math.min(400, Math.max(40, Math.max(w, h) / 320));
+  // мелкая нижняя граница ячейки уточняет узкие зоны; верхняя плотность для
+  // крупных площадок не растёт, чтобы не терять производительность
+  const cell = Math.min(400, Math.max(20, Math.max(w, h) / 320));
   let covered = 0;
   for (let y = box.minY + cell / 2; y < box.maxY; y += cell) {
     for (let x = box.minX + cell / 2; x < box.maxX; x += cell) {

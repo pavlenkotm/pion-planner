@@ -58,6 +58,12 @@ function bulgeApex(bulge: number): number {
   return my;
 }
 ok('bulge зеркальный по знаку', Math.sign(bulgeApex(1)) === -Math.sign(bulgeApex(-1)) && Math.abs(bulgeApex(1)) > 100);
+// несимметричная дуга: стрелка прогиба = bulge·хорда/2 = 0.5·500 = 250 мм.
+// До фикса знака центра отрицательный bulge давал апекс ~1000 вместо ~250.
+ok('bulge: апекс равен стрелке прогиба для обоих знаков',
+  Math.abs(Math.abs(bulgeApex(0.5)) - 250) < 5 &&
+  Math.abs(Math.abs(bulgeApex(-0.5)) - 250) < 5 &&
+  Math.sign(bulgeApex(0.5)) === -Math.sign(bulgeApex(-0.5)));
 
 // ── пересечение регионов (вогнутые/кольца) ──────────────────
 const sq = (x: number, y: number, s: number) => [
@@ -92,6 +98,51 @@ const insLine = insEnts.find((e) => e.type === 'LINE') as { x1: number; y1: numb
 ok('INSERT подставляет и поворачивает блок',
   !!insLine && Math.abs(insLine.x1 - 1000) < 1 && Math.abs(insLine.y1 - 2000) < 1 &&
   Math.abs(insLine.x2 - 1000) < 1 && Math.abs(insLine.y2 - 2100) < 1);
+
+// зеркальный масштаб (sx=-1): дуга 0..90 должна уйти в квадрант -X/+Y
+const arcMirrorDxf = [
+  '0', 'SECTION', '2', 'BLOCKS',
+  '0', 'BLOCK', '2', 'A', '10', '0', '20', '0',
+  '0', 'ARC', '8', '0', '10', '0', '20', '0', '40', '10', '50', '0', '51', '90',
+  '0', 'ENDBLK', '0', 'ENDSEC',
+  '0', 'SECTION', '2', 'ENTITIES',
+  '0', 'INSERT', '2', 'A', '10', '0', '20', '0', '41', '-1', '42', '1',
+  '0', 'ENDSEC', '0', 'EOF',
+].join('\r\n');
+const arcPts = flattenEntities(parseDxf(arcMirrorDxf), { tolerance: 0 })[0].points;
+const arcXs = arcPts.map((p) => p.x);
+ok('INSERT mirror X: дуга отражается в нужный квадрант',
+  Math.max(...arcXs) < 0.5 && Math.min(...arcXs) < -9 && arcPts.every((p) => p.y > -0.5));
+
+// массив вставок (70/71 — столбцы/строки, 44/45 — шаг) разворачивается в сетку
+const arrDxf = [
+  '0', 'SECTION', '2', 'BLOCKS',
+  '0', 'BLOCK', '2', 'C', '10', '0', '20', '0',
+  '0', 'LINE', '8', '0', '10', '0', '20', '0', '11', '10', '21', '0',
+  '0', 'ENDBLK', '0', 'ENDSEC',
+  '0', 'SECTION', '2', 'ENTITIES',
+  '0', 'INSERT', '2', 'C', '10', '0', '20', '0', '70', '2', '71', '2', '44', '500', '45', '500',
+  '0', 'ENDSEC', '0', 'EOF',
+].join('\r\n');
+const arrX1 = (parseDxf(arrDxf).filter((e) => e.type === 'LINE') as { x1: number }[]).map((l) => l.x1);
+ok('INSERT массив 2×2 разворачивается в 4 копии',
+  arrX1.length === 4 &&
+  arrX1.filter((x) => Math.abs(x) < 1).length === 2 &&
+  arrX1.filter((x) => Math.abs(x - 500) < 1).length === 2);
+
+// зеркальный масштаб инвертирует знак bulge у полилинии блока
+const plBulgeDxf = [
+  '0', 'SECTION', '2', 'BLOCKS',
+  '0', 'BLOCK', '2', 'D', '10', '0', '20', '0',
+  '0', 'LWPOLYLINE', '8', '0', '90', '2', '70', '0', '10', '0', '20', '0', '42', '0.5', '10', '100', '20', '0',
+  '0', 'ENDBLK', '0', 'ENDSEC',
+  '0', 'SECTION', '2', 'ENTITIES',
+  '0', 'INSERT', '2', 'D', '10', '0', '20', '0', '41', '-1', '42', '1',
+  '0', 'ENDSEC', '0', 'EOF',
+].join('\r\n');
+const plEnt = parseDxf(plBulgeDxf).find((e) => e.type === 'POLYLINE') as { verts: { bulge: number }[] } | undefined;
+ok('INSERT mirror: знак bulge полилинии инвертируется',
+  !!plEnt && Math.abs(plEnt.verts[0].bulge + 0.5) < 1e-9);
 
 // ── кодировка ───────────────────────────────────────────────
 ok('decodeDxf: UTF-8 проходит как есть', decodeDxf(new TextEncoder().encode('Системный слой')) === 'Системный слой');

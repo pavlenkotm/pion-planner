@@ -5,18 +5,22 @@
 import type { Point } from './types';
 import { polygonArea, convexHull } from './polygon';
 
-const TOL = 8; // мм, допуск совпадения концов
+const TOL = 8; // мм, допуск совпадения концов по умолчанию
 
-export function near(a: Point, b: Point): boolean {
-  return Math.abs(a.x - b.x) < TOL && Math.abs(a.y - b.y) < TOL;
+// Евклидово расстояние, а не «квадрат» по осям, иначе диагональный зазор до
+// ~1.41·tol ошибочно считается совпадением.
+export function near(a: Point, b: Point, tol = TOL): boolean {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return dx * dx + dy * dy < tol * tol;
 }
 
-export function isClosedLoop(loop: Point[]): boolean {
-  return loop.length >= 3 && near(loop[0], loop[loop.length - 1]);
+export function isClosedLoop(loop: Point[], tol = TOL): boolean {
+  return loop.length >= 3 && near(loop[0], loop[loop.length - 1], tol);
 }
 
 // Сшивает открытые ломаные в цепочки, присоединяя сегменты и к хвосту, и к голове.
-export function chainLoops(polys: Point[][]): Point[][] {
+export function chainLoops(polys: Point[][], tol = TOL): Point[][] {
   const used = new Array(polys.length).fill(false);
   const loops: Point[][] = [];
   for (let i = 0; i < polys.length; i++) {
@@ -33,10 +37,10 @@ export function chainLoops(polys: Point[][]): Point[][] {
         const seg = polys[j];
         const a = seg[0];
         const b = seg[seg.length - 1];
-        if (near(tail, a)) chain.push(...seg.slice(1));
-        else if (near(tail, b)) chain.push(...seg.slice(0, -1).reverse());
-        else if (near(head, b)) chain.unshift(...seg.slice(0, -1));
-        else if (near(head, a)) chain.unshift(...seg.slice(1).reverse());
+        if (near(tail, a, tol)) chain.push(...seg.slice(1));
+        else if (near(tail, b, tol)) chain.push(...seg.slice(0, -1).reverse());
+        else if (near(head, b, tol)) chain.unshift(...seg.slice(0, -1));
+        else if (near(head, a, tol)) chain.unshift(...seg.slice(1).reverse());
         else continue;
         used[j] = true;
         extended = true;

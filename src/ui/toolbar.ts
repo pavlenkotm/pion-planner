@@ -162,8 +162,12 @@ export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void
       scene.drawPlot();
     }
   });
-  png.addEventListener('click', () => void exportPng(scene, store));
-  pdf.addEventListener('click', () => void exportPdf(scene, store));
+  png.addEventListener('click', () => {
+    exportPng(scene, store).catch(() => showToast('Не удалось сохранить PNG', 'error'));
+  });
+  pdf.addEventListener('click', () => {
+    exportPdf(scene, store).catch(() => showToast('Не удалось сохранить PDF', 'error'));
+  });
   dxf.addEventListener('click', () => exportDxf(store));
 
   // синхронизация состояния кнопок-переключателей

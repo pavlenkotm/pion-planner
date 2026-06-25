@@ -53,10 +53,12 @@ const mmPerUnit = (text: string): number => unitScale(readInsUnits(text));
 // Все замкнутые контуры-кандидаты (в единицах файла) для предпросмотра импорта.
 export function parseContourCandidates(text: string): ContourPreview {
   const flat = flattenEntities(parseDxf(text), { tolerance: 0 });
+  // точки здесь в единицах файла, поэтому допуск сшивки (8 мм) переводим в них
+  const tol = 8 / mmPerUnit(text);
   const raw: Point[][] = [];
   for (const f of flat) if (f.closed && f.points.length >= 3) raw.push(f.points);
   const open = flat.filter((f) => !f.closed).map((f) => f.points);
-  for (const loop of chainLoops(open)) if (isClosedLoop(loop)) raw.push(loop);
+  for (const loop of chainLoops(open, tol)) if (isClosedLoop(loop, tol)) raw.push(loop);
   const candidates = raw
     .map((outline) => ({ outline, area: polygonArea(outline) }))
     .filter((c) => c.area > 0)

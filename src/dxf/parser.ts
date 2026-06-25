@@ -289,16 +289,35 @@ function instantiateInsert(body: Pair[], blocks: Map<string, Block>, out: DxfEnt
   const name = body.find((b) => b.code === 2)?.value.trim() ?? '';
   const block = blocks.get(name);
   if (!block) return;
-  const ctx: InsertCtx = {
-    ox: get(10, 0),
-    oy: get(20, 0),
+  const ox = get(10, 0);
+  const oy = get(20, 0);
+  const rot = (get(50, 0) * Math.PI) / 180;
+  const base = {
     sx: get(41, 1),
     sy: get(42, 1),
-    rot: (get(50, 0) * Math.PI) / 180,
+    rot,
     bx: block.bx,
     by: block.by,
   };
-  for (const ent of block.entities) out.push(transformEntity(ent, ctx));
+  // массив вставок (group codes 70/71 — столбцы/строки, 44/45 — шаг)
+  const cols = Math.max(1, Math.round(get(70, 1)));
+  const rows = Math.max(1, Math.round(get(71, 1)));
+  const colSp = get(44, 0);
+  const rowSp = get(45, 0);
+  const cos = Math.cos(rot);
+  const sin = Math.sin(rot);
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const offX = col * colSp;
+      const offY = row * rowSp;
+      const ctx: InsertCtx = {
+        ...base,
+        ox: ox + offX * cos - offY * sin,
+        oy: oy + offX * sin + offY * cos,
+      };
+      for (const ent of block.entities) out.push(transformEntity(ent, ctx));
+    }
+  }
 }
 
 // точка блока -> мировые координаты
@@ -312,7 +331,6 @@ function tp(x: number, y: number, c: InsertCtx): { x: number; y: number } {
 
 function transformEntity(e: DxfEntity, c: InsertCtx): DxfEntity {
   const scale = (Math.abs(c.sx) + Math.abs(c.sy)) / 2;
-  const rotDeg = (c.rot * 180) / Math.PI;
   switch (e.type) {
     case 'LINE': {
       const a = tp(e.x1, e.y1, c);
@@ -321,11 +339,43 @@ function transformEntity(e: DxfEntity, c: InsertCtx): DxfEntity {
     }
     case 'CIRCLE': {
       const p = tp(e.cx, e.cy, c);
-      return { type: 'CIRCLE', layer: e.layer, cx: p.x, cy: p.y, r: e.r * scale };
+      if (Math.abs(Math.abs(c.sx) - Math.abs(c.sy)) < 1e-9) {
+        return { type: 'CIRCLE', layer: e.layer, cx: p.x, cy: p.y, r: e.r * scale };
+      }
+      // неравномерный масштаб блока: окружность становится эллипсом
+      const cos = Math.cos(c.rot);
+      const sin = Math.sin(c.rot);
+      const ax = Math.abs(e.r * c.sx);
+      const ay = Math.abs(e.r * c.sy);
+      const major = Math.max(ax, ay);
+      const minor = Math.min(ax, ay);
+      const alongX = ax >= ay; // большая ось вдоль локального X блока?
+      const mx = alongX ? major * cos : -major * sin;
+      const my = alongX ? major * sin : major * cos;
+      return { type: 'ELLIPSE', layer: e.layer, cx: p.x, cy: p.y, mx, my, ratio: minor / (major || 1), start: 0, end: Math.PI * 2 };
     }
     case 'ARC': {
       const p = tp(e.cx, e.cy, c);
-      return { type: 'ARC', layer: e.layer, cx: p.x, cy: p.y, r: e.r * scale, start: e.start + rotDeg, end: e.end + rotDeg };
+      const cos = Math.cos(c.rot);
+      const sin = Math.sin(c.rot);
+      // угол радиус-вектора после масштабирования по осям блока и поворота —
+      // корректно для равномерного и зеркального масштаба; неравномерный остаётся
+      // приближением круговой дугой со средним радиусом
+      const mapAngle = (deg: number): number => {
+        const a = (deg * Math.PI) / 180;
+        const ux = Math.cos(a) * c.sx;
+        const uy = Math.sin(a) * c.sy;
+        return (Math.atan2(ux * sin + uy * cos, ux * cos - uy * sin) * 180) / Math.PI;
+      };
+      let start = mapAngle(e.start);
+      let end = mapAngle(e.end);
+      // зеркальный масштаб разворачивает обход (DXF-дуга всегда CCW от start к end)
+      if (c.sx * c.sy < 0) {
+        const t = start;
+        start = end;
+        end = t;
+      }
+      return { type: 'ARC', layer: e.layer, cx: p.x, cy: p.y, r: e.r * scale, start, end };
     }
     case 'ELLIPSE': {
       const p = tp(e.cx, e.cy, c);
@@ -346,8 +396,16 @@ function transformEntity(e: DxfEntity, c: InsertCtx): DxfEntity {
         end: e.end,
       };
     }
-    case 'POLYLINE':
-      return { type: 'POLYLINE', layer: e.layer, closed: e.closed, verts: e.verts.map((v) => ({ ...tp(v.x, v.y, c), bulge: v.bulge })) };
+    case 'POLYLINE': {
+      // зеркальный масштаб меняет направление дуги — знак bulge инвертируется
+      const flip = c.sx * c.sy < 0;
+      return {
+        type: 'POLYLINE',
+        layer: e.layer,
+        closed: e.closed,
+        verts: e.verts.map((v) => ({ ...tp(v.x, v.y, c), bulge: flip ? -v.bulge : v.bulge })),
+      };
+    }
     case 'SPLINE':
       return {
         type: 'SPLINE',

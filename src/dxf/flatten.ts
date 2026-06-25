@@ -67,11 +67,13 @@ function flattenBulge(a: PolyVertex, b: PolyVertex): Point[] {
   if (Math.abs(sinHalf) < 1e-12) return seg;
   const r = chord / (2 * sinHalf);
   const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  // r уже знаковый (sin(theta/2) меняет знак для отрицательного bulge), поэтому
+  // dist — знаковая апофема и сама ставит центр на нужную сторону хорды.
   const dist = (r * Math.cos(theta / 2));
   const nx = -(b.y - a.y) / chord;
   const ny = (b.x - a.x) / chord;
-  const cx = mid.x + nx * dist * Math.sign(a.bulge);
-  const cy = mid.y + ny * dist * Math.sign(a.bulge);
+  const cx = mid.x + nx * dist;
+  const cy = mid.y + ny * dist;
   let a0 = Math.atan2(a.y - cy, a.x - cx);
   let a1 = Math.atan2(b.y - cy, b.x - cx);
   if (a.bulge > 0) {

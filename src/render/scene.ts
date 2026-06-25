@@ -27,9 +27,31 @@ export class Scene {
   private transformingUid: string | null = null;
   private angleBadge!: HTMLDivElement;
   private flashTimer: number | null = null;
+  private resizeObs: ResizeObserver | null = null;
+  private panning = false;
+  private panLast = { x: 0, y: 0 };
 
   onConflicts: (evaluation: Evaluation) => void = () => {};
   onViewChange: () => void = () => {};
+
+  private onWindowMouseMove = (ev: MouseEvent): void => {
+    if (!this.panning) return;
+    // средняя кнопка отпущена вне окна — mouseup не пришёл; сбрасываем панораму,
+    // иначе вид «прилипает» к курсору (бит 4 = средняя кнопка)
+    if ((ev.buttons & 4) === 0) {
+      this.panning = false;
+      return;
+    }
+    const dx = ev.clientX - this.panLast.x;
+    const dy = ev.clientY - this.panLast.y;
+    this.panLast = { x: ev.clientX, y: ev.clientY };
+    this.stage.position({ x: this.stage.x() + dx, y: this.stage.y() + dy });
+    this.refreshStatic();
+  };
+
+  private onWindowMouseUp = (ev: MouseEvent): void => {
+    if (ev.button === 1) this.panning = false;
+  };
 
   constructor(private container: HTMLDivElement, private store: Store) {
     this.stage = new Konva.Stage({
@@ -112,26 +134,15 @@ export class Scene {
     });
 
     // панорамирование средней кнопкой мыши
-    let panning = false;
-    let last = { x: 0, y: 0 };
     this.stage.on('mousedown', (e) => {
       if (e.evt.button === 1) {
         e.evt.preventDefault();
-        panning = true;
-        last = { x: e.evt.clientX, y: e.evt.clientY };
+        this.panning = true;
+        this.panLast = { x: e.evt.clientX, y: e.evt.clientY };
       }
     });
-    window.addEventListener('mousemove', (ev) => {
-      if (!panning) return;
-      const dx = ev.clientX - last.x;
-      const dy = ev.clientY - last.y;
-      last = { x: ev.clientX, y: ev.clientY };
-      this.stage.position({ x: this.stage.x() + dx, y: this.stage.y() + dy });
-      this.refreshStatic();
-    });
-    window.addEventListener('mouseup', (ev) => {
-      if (ev.button === 1) panning = false;
-    });
+    window.addEventListener('mousemove', this.onWindowMouseMove);
+    window.addEventListener('mouseup', this.onWindowMouseUp);
 
     // выделение / снятие выделения
     this.stage.on('click tap', (e) => {
@@ -172,12 +183,22 @@ export class Scene {
   }
 
   private observeResize(): void {
-    const ro = new ResizeObserver(() => {
+    this.resizeObs = new ResizeObserver(() => {
       this.stage.width(this.container.clientWidth);
       this.stage.height(this.container.clientHeight);
       this.refreshStatic();
     });
-    ro.observe(this.container);
+    this.resizeObs.observe(this.container);
+  }
+
+  // Снятие глобальных слушателей и узлов — для пересоздания сцены (HMR).
+  destroy(): void {
+    if (this.flashTimer !== null) clearTimeout(this.flashTimer);
+    this.resizeObs?.disconnect();
+    window.removeEventListener('mousemove', this.onWindowMouseMove);
+    window.removeEventListener('mouseup', this.onWindowMouseUp);
+    this.angleBadge.remove();
+    this.stage.destroy();
   }
 
   zoomBy(factor: number, center?: { x: number; y: number }): void {
@@ -232,8 +253,12 @@ export class Scene {
       // точный габарит по телу и видимым зонам падения (с учётом поворота)
       const placed = placeRegions(inst, def);
       for (const ring of placed.body) ring.forEach(grow);
-      for (const dz of def.displayZones) {
-        for (const ring of dz.rings) transformAll(ring, inst.rotation, inst.x, inst.y).forEach(grow);
+      // зоны учитываем в габарите только когда они показаны — иначе fit() и
+      // экспорт резервируют поля под скрытую геометрию
+      if (this.store.settings.showZones) {
+        for (const dz of def.displayZones) {
+          for (const ring of dz.rings) transformAll(ring, inst.rotation, inst.x, inst.y).forEach(grow);
+        }
       }
     }
     return any ? b : null;
@@ -292,7 +317,36 @@ export class Scene {
   }
 
   // ── контур площадки ──────────────────────────────────────────
+  // Живой предпросмотр поворота контура без записи в стор: вращаем сам слой
+  // вокруг начала координат и сдвигаем так, чтобы центр габарита оставался на
+  // месте — это совпадает с тем, что потом делает store.rotatePlot (без «прыжка»).
+  previewPlotRotation(deltaDeg: number): void {
+    const plot = this.store.plot;
+    if (!plot || plot.outline.length < 3) return;
+    const a = (deltaDeg * Math.PI) / 180;
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const p of plot.outline) {
+      const x = p.x * cos - p.y * sin;
+      const y = p.x * sin + p.y * cos;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    this.plotLayer.rotation(deltaDeg);
+    this.plotLayer.position({ x: -(minX + maxX) / 2, y: -(minY + maxY) / 2 });
+    this.plotLayer.batchDraw();
+  }
+
   drawPlot(): void {
+    // сбрасываем возможный трансформ предпросмотра перед обычной отрисовкой
+    this.plotLayer.rotation(0);
+    this.plotLayer.position({ x: 0, y: 0 });
     this.plotLayer.destroyChildren();
     const plot = this.store.plot;
     if (plot && plot.outline.length >= 3) {

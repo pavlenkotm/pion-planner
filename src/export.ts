@@ -9,7 +9,7 @@ import type { Store } from './state';
 import { computeStats, equipmentSpec, type SpecRow } from './model/stats';
 import { evaluate, hasConflict } from './model/rules';
 import { buildLayoutDxf } from './dxfExport';
-import { bboxOf } from './geometry/types';
+import { minAreaBox } from './geometry/polygon';
 
 function download(href: string, filename: string): void {
   const a = document.createElement('a');
@@ -38,9 +38,10 @@ function safeName(s: string): string {
 }
 
 function loadImage(url: string): Promise<HTMLImageElement> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Не удалось отрисовать снимок плана'));
     img.src = url;
   });
 }
@@ -116,8 +117,9 @@ async function buildDocumentCanvas(scene: Scene, store: Store, table: TablePart 
   let ay = mm(9);
   const areaLines: string[] = [];
   if (store.plot) {
-    const box = bboxOf(store.plot.outline);
-    areaLines.push(`Габарит: ${((box.maxX - box.minX) / 1000).toFixed(1)} × ${((box.maxY - box.minY) / 1000).toFixed(1)} м`);
+    // ориентированный габарит — реальные размеры даже у повёрнутой площадки
+    const gab = minAreaBox(store.plot.outline);
+    areaLines.push(`Габарит: ${(gab.long / 1000).toFixed(1)} × ${(gab.short / 1000).toFixed(1)} м`);
   }
   if (stats.plotM2 > 0) areaLines.push(`Площадь площадки: ${stats.plotM2.toFixed(1)} м²`);
   areaLines.push(`Покрытие (зоны падения): ${stats.coverM2.toFixed(1)} м²`);
@@ -290,7 +292,7 @@ export async function exportPdf(scene: Scene, store: Store): Promise<void> {
   const spec = equipmentSpec(store.instances, store.defsById);
   const grand = spec.reduce((s, r) => s + r.count, 0);
   const ROWS_P1 = 22;
-  const ROWS_PN = 32;
+  const ROWS_PN = 28; // больше не влезает: последняя строка иначе налезает на футер
   const chunks: SpecRow[][] = [];
   if (spec.length <= ROWS_P1) {
     chunks.push(spec);
