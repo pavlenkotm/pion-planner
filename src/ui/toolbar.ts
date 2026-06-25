@@ -4,10 +4,11 @@
 import type { Store } from '../state';
 import type { Scene } from '../render/scene';
 import { ICONS } from './icons';
-import { loadContourFromDxf } from '../render/contour';
 import { decodeDxf } from '../dxf/parser';
 import { exportPng, exportPdf, exportDxf, saveDraft } from '../export';
 import { openProjectDialog } from './projectDialog';
+import { openImportDialog } from './importDialog';
+import { showToast } from './toast';
 
 interface ToolbarRefs {
   toolbar: HTMLElement;
@@ -30,6 +31,15 @@ function button(html: string, label: string, title: string): HTMLButtonElement {
 
 export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void {
   toolbar.innerHTML = '';
+
+  // — история —
+  const gHist = document.createElement('div');
+  gHist.className = 'tool-group';
+  const undoBtn = button(ICONS.undo, '', 'Отменить (Ctrl+Z)');
+  undoBtn.classList.add('btn--icon');
+  const redoBtn = button(ICONS.redo, '', 'Повторить (Ctrl+Y)');
+  redoBtn.classList.add('btn--icon');
+  gHist.append(undoBtn, redoBtn);
 
   // — отображение —
   const gView = document.createElement('div');
@@ -83,7 +93,7 @@ export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void
   const dxf = button(ICONS.cad, 'DXF', 'Экспорт расстановки в DXF для AutoCAD');
   gExp.append(png, pdf, dxf);
 
-  toolbar.append(gView, gStep, gPlot, gProj, gExp);
+  toolbar.append(gHist, gView, gStep, gPlot, gProj, gExp);
 
   // скрытые input[type=file]
   const dxfInput = document.createElement('input');
@@ -109,20 +119,9 @@ export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void
     // бинарный DWG начинается с сигнатуры «AC10..»
     const sig = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
     if (sig[0] === 0x41 && sig[1] === 0x43 && sig[2] === 0x31 && sig[3] === 0x30) {
-      window.alert('Это файл DWG, он не читается напрямую. Сохраните контур в формате DXF (в КОМПАС или AutoCAD командой «Сохранить как», тип файла DXF).');
-      dxfInput.value = '';
-      return;
-    }
-    const text = decodeDxf(buf);
-    const res = loadContourFromDxf(text);
-    if ('outline' in res) {
-      store.setPlot({ outline: res.outline });
-      scene.drawPlot();
-      scene.fit();
-    } else if (res.error === 'no-geometry') {
-      window.alert('В DXF не найдено линий, дуг или сплайнов. Сохраните контур в пространстве модели.');
+      showToast('Это файл DWG. Сохраните контур в формате DXF (в КОМПАС или AutoCAD: «Сохранить как», тип DXF).', 'error');
     } else {
-      window.alert('Не удалось собрать замкнутый контур. Постройте площадку одной замкнутой полилинией или замкнутым сплайном.');
+      openImportDialog(decodeDxf(buf), store, scene);
     }
     dxfInput.value = '';
   });
@@ -136,14 +135,25 @@ export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void
       store.load(await file.text());
       scene.drawPlot();
       scene.fit();
+      showToast('Проект загружен', 'success');
     } catch {
-      window.alert('Файл проекта повреждён.');
+      showToast('Файл проекта повреждён', 'error');
     }
     projInput.value = '';
   });
   clear.addEventListener('click', () => {
-    if (store.instances.length && window.confirm('Удалить всё оборудование с площадки?')) store.clearAll();
+    if (store.instances.length) {
+      store.clearAll();
+      showToast('Площадка очищена · Ctrl+Z чтобы вернуть');
+    }
   });
+
+  const applyUndoRedo = (fn: () => void): void => {
+    fn();
+    scene.drawPlot();
+  };
+  undoBtn.addEventListener('click', () => applyUndoRedo(() => store.undo()));
+  redoBtn.addEventListener('click', () => applyUndoRedo(() => store.redo()));
 
   projectBtn.addEventListener('click', () => openProjectDialog(store));
   removeContour.addEventListener('click', () => {
@@ -170,6 +180,8 @@ export function buildToolbar({ toolbar, store, scene }: ToolbarRefs): () => void
     step1.classList.toggle('seg__opt--on', store.settings.gridStep === 1);
     step1.setAttribute('aria-pressed', String(store.settings.gridStep === 1));
     removeContour.disabled = !store.plot;
+    undoBtn.disabled = !store.canUndo();
+    redoBtn.disabled = !store.canRedo();
   };
   refresh();
   return refresh;

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { parseDxf, decodeDxf } from '../src/dxf/parser';
 import { flattenEntities, simplify } from '../src/dxf/flatten';
-import { loadContourFromDxf } from '../src/render/contour';
+import { loadContourFromDxf, parseContourCandidates, finalizeContour, unitScale } from '../src/render/contour';
 import { polygonArea, regionsOverlap, ringsInsidePolygon } from '../src/geometry/polygon';
 import { loadDefs } from '../src/model/loadDefs';
 import { evaluate, hasConflict } from '../src/model/rules';
@@ -114,6 +114,21 @@ const fitSplineDxf = [
   '0', 'ENDSEC', '0', 'EOF',
 ].join('\r\n');
 ok('контур из fit-point сплайна распознаётся', contourArea(fitSplineDxf) > 5);
+
+// предпросмотр импорта: два замкнутых контура (рамка 20x15 и площадка 10x8) в метрах
+const twoContours = [
+  '0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '6', '0', 'ENDSEC',
+  '0', 'SECTION', '2', 'ENTITIES',
+  '0', 'LWPOLYLINE', '8', '0', '90', '4', '70', '1', '10', '0', '20', '0', '10', '20', '20', '0', '10', '20', '20', '15', '10', '0', '20', '15',
+  '0', 'LWPOLYLINE', '8', '0', '90', '4', '70', '1', '10', '2', '20', '2', '10', '12', '20', '2', '10', '12', '20', '10', '10', '2', '20', '10',
+  '0', 'ENDSEC', '0', 'EOF',
+].join('\r\n');
+const preview = parseContourCandidates(twoContours);
+ok('кандидаты контуров отсортированы по площади', preview.candidates.length === 2 && preview.candidates[0].area > preview.candidates[1].area);
+ok('единицы определены как метры', preview.insUnits === 6 && unitScale(preview.insUnits) === 1000);
+const finalized = finalizeContour(preview.candidates[1].outline, 1000);
+const fxs = finalized.map((p) => p.x);
+ok('финализация контура масштабирует в мм', Math.abs(Math.max(...fxs) - Math.min(...fxs) - 10000) < 10);
 ok('пустой DXF -> ошибка no-geometry', (() => {
   const r = loadContourFromDxf(['0', 'SECTION', '2', 'ENTITIES', '0', 'ENDSEC', '0', 'EOF'].join('\r\n'));
   return 'error' in r && r.error === 'no-geometry';

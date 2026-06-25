@@ -239,6 +239,20 @@ function rotateSelected(delta: number): void {
 window.addEventListener('keydown', (e) => {
   const tag = (document.activeElement?.tagName ?? '').toLowerCase();
   if (tag === 'input' || tag === 'textarea') return;
+  // отмена/повтор (раскладко-независимо по e.code)
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {
+    e.preventDefault();
+    if (e.shiftKey) store.redo();
+    else store.undo();
+    scene.drawPlot();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY') {
+    e.preventDefault();
+    store.redo();
+    scene.drawPlot();
+    return;
+  }
   if (e.key === 'Escape') store.select(null);
   if ((e.key === 'Delete' || e.key === 'Backspace') && store.selectedUid) {
     e.preventDefault();

@@ -20,6 +20,8 @@ export const ICONS: Record<string, string> = {
   fit: ic('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
   clear: ic('<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>'),
   rotate: ic('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v4h-4"/>'),
+  undo: ic('<path d="M9 7L4 12l5 5"/><path d="M4 12h11a5 5 0 0 1 0 10h-1"/>'),
+  redo: ic('<path d="M15 7l5 5-5 5"/><path d="M20 12H9a5 5 0 0 0 0 10h1"/>'),
   contour: ic('<path d="M4 7l4-3 6 2 6 3-2 9-7 1-7-2z"/>'),
   contourOff: ic('<path d="M4 7l4-3 6 2 6 3-2 9-7 1-7-2z"/><path d="M3 3l18 18"/>'),
   folder: ic('<path d="M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>'),

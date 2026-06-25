@@ -564,6 +564,43 @@ input[type='file'] {
   font-weight: 600;
 }
 
+/* тосты */
+.toast-container {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  pointer-events: none;
+}
+.toast {
+  max-width: 460px;
+  background: var(--text);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 10px 16px;
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.22s, transform 0.22s;
+}
+.toast--show {
+  opacity: 1;
+  transform: translateY(0);
+}
+.toast--error {
+  background: var(--danger);
+}
+.toast--success {
+  background: var(--ok);
+}
+
 /* модальное окно */
 .modal-overlay {
   position: fixed;
@@ -606,6 +643,29 @@ input[type='file'] {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 6px;
+}
+.import-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: 6px;
+}
+.import-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 8px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  font-size: 13px;
+}
+.import-row:hover {
+  background: var(--panel-2);
 }
 
 /* живой бейдж угла при повороте */

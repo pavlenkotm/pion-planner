@@ -14,11 +14,26 @@ const MIN_AREA = 1000; // мм², отсекаем вырожденные пет
 
 export type ContourResult = { outline: Point[] } | { error: 'no-geometry' | 'no-contour' };
 
-// Коэффициент перевода единиц DXF ($INSUNITS) в миллиметры.
-function mmPerUnit(text: string): number {
+export interface ContourCandidate {
+  outline: Point[]; // в единицах файла, ось Y как в DXF
+  area: number; // площадь в единицах файла²
+}
+
+export interface ContourPreview {
+  candidates: ContourCandidate[]; // отсортированы по убыванию площади
+  insUnits: number; // код $INSUNITS (0 если не задан)
+}
+
+// Код $INSUNITS из заголовка ($INSUNITS \n 70 \n <код>).
+export function readInsUnits(text: string): number {
   const lines = text.split(/\r\n|\r|\n/);
   const i = lines.findIndex((l) => l.trim() === '$INSUNITS');
   const code = i >= 0 ? parseInt((lines[i + 2] ?? '').trim(), 10) : NaN;
+  return Number.isFinite(code) ? code : 0;
+}
+
+// Коэффициент перевода единиц DXF в миллиметры по коду $INSUNITS.
+export function unitScale(code: number): number {
   switch (code) {
     case 1:
       return 25.4; // дюймы
@@ -31,6 +46,31 @@ function mmPerUnit(text: string): number {
     default:
       return 1; // миллиметры или не указано
   }
+}
+
+const mmPerUnit = (text: string): number => unitScale(readInsUnits(text));
+
+// Все замкнутые контуры-кандидаты (в единицах файла) для предпросмотра импорта.
+export function parseContourCandidates(text: string): ContourPreview {
+  const flat = flattenEntities(parseDxf(text), { tolerance: 0 });
+  const raw: Point[][] = [];
+  for (const f of flat) if (f.closed && f.points.length >= 3) raw.push(f.points);
+  const open = flat.filter((f) => !f.closed).map((f) => f.points);
+  for (const loop of chainLoops(open)) if (isClosedLoop(loop)) raw.push(loop);
+  const candidates = raw
+    .map((outline) => ({ outline, area: polygonArea(outline) }))
+    .filter((c) => c.area > 0)
+    .sort((a, b) => b.area - a.area);
+  return { candidates, insUnits: readInsUnits(text) };
+}
+
+// Финализация выбранного контура: масштаб в мм, отражение по Y, центрирование.
+export function finalizeContour(outline: Point[], mmScale: number): Point[] {
+  const flipped = outline.map((p) => ({ x: p.x * mmScale, y: -p.y * mmScale }));
+  const box = bboxOf(flipped);
+  const cx = (box.minX + box.maxX) / 2;
+  const cy = (box.minY + box.maxY) / 2;
+  return flipped.map((p) => ({ x: Math.round(p.x - cx), y: Math.round(p.y - cy) }));
 }
 
 // Распознаёт контур площадки из DXF (экранное пространство, центрирован, в мм).

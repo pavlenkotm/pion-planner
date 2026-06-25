@@ -120,10 +120,36 @@ function buildDef(file: string): EquipmentDef {
   };
 }
 
+function validate(defs: EquipmentDef[]): void {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const ids = new Map<string, number>();
+  for (const d of defs) {
+    ids.set(d.id, (ids.get(d.id) ?? 0) + 1);
+    if (d.body.length === 0) errors.push(`${d.article}: пустое тело (нет геометрии конструкции)`);
+    if (!Number.isFinite(d.size.w) || !Number.isFinite(d.size.h) || d.size.w <= 0 || d.size.h <= 0) {
+      errors.push(`${d.article}: некорректный размер ${d.size.w}×${d.size.h}`);
+    }
+    if (d.size.w > 50000 || d.size.h > 50000) warnings.push(`${d.article}: подозрительно большой размер ${d.size.w}×${d.size.h} мм`);
+    if (d.zones.length === 0 && d.displayZones.length > 0) {
+      warnings.push(`${d.article}: зона есть только для отрисовки и не проверяется в коллизиях`);
+    }
+    for (const z of d.zones) if (z.rings.some((r) => r.length < 3)) warnings.push(`${d.article}: вырожденное кольцо в зоне ${z.kind}`);
+  }
+  for (const [id, n] of ids) if (n > 1) errors.push(`дублируется id «${id}» (${n} раз)`);
+
+  for (const w of warnings) console.warn('  предупреждение:', w);
+  if (errors.length) {
+    for (const e of errors) console.error('  ОШИБКА:', e);
+    throw new Error(`Валидация не пройдена: ${errors.length} ошибок`);
+  }
+}
+
 function main(): void {
   const files = readdirSync(SOURCE).filter((f) => /\.dxf$/i.test(f));
   files.sort();
   const defs = files.map(buildDef);
+  validate(defs);
   writeFileSync(OUT, JSON.stringify(defs));
   const kb = (JSON.stringify(defs).length / 1024).toFixed(0);
   for (const d of defs) {

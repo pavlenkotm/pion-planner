@@ -16,6 +16,13 @@ export interface Project {
   object: string;
 }
 
+interface Snapshot {
+  instances: Instance[];
+  plot: Plot | null;
+  project: Project;
+  seq: number;
+}
+
 type Listener = () => void;
 
 export class Store {
@@ -29,6 +36,69 @@ export class Store {
 
   private seq = 0;
   private listeners = new Set<Listener>();
+
+  // история для отмены/повтора
+  private undoStack: Snapshot[] = [];
+  private redoStack: Snapshot[] = [];
+  private lastKey: string | null = null;
+  private lastTime = 0;
+
+  private snapshot(): Snapshot {
+    return {
+      instances: this.instances.map((i) => ({ ...i })),
+      plot: this.plot ? { outline: this.plot.outline.map((p) => ({ ...p })), rotation: this.plot.rotation } : null,
+      project: { ...this.project },
+      seq: this.seq,
+    };
+  }
+
+  // зафиксировать состояние ДО изменения; key позволяет склеивать
+  // непрерывные правки (например, ползунок поворота) в один шаг отмены
+  private record(key: string | null = null): void {
+    const now = Date.now();
+    if (key && key === this.lastKey && now - this.lastTime < 700) {
+      this.lastTime = now;
+      this.redoStack = [];
+      return;
+    }
+    this.undoStack.push(this.snapshot());
+    if (this.undoStack.length > 60) this.undoStack.shift();
+    this.redoStack = [];
+    this.lastKey = key;
+    this.lastTime = now;
+  }
+
+  private apply(s: Snapshot): void {
+    this.instances = s.instances.map((i) => ({ ...i }));
+    this.plot = s.plot ? { outline: s.plot.outline.map((p) => ({ ...p })), rotation: s.plot.rotation } : null;
+    this.project = { ...s.project };
+    this.seq = s.seq;
+    this.selectedUid = null;
+    this.lastKey = null;
+    this.emit();
+  }
+
+  undo(): void {
+    const prev = this.undoStack.pop();
+    if (!prev) return;
+    this.redoStack.push(this.snapshot());
+    this.apply(prev);
+  }
+
+  redo(): void {
+    const next = this.redoStack.pop();
+    if (!next) return;
+    this.undoStack.push(this.snapshot());
+    this.apply(next);
+  }
+
+  canUndo(): boolean {
+    return this.undoStack.length > 0;
+  }
+
+  canRedo(): boolean {
+    return this.redoStack.length > 0;
+  }
 
   setDefs(defs: EquipmentDef[]): void {
     this.defs = defs;
@@ -51,6 +121,7 @@ export class Store {
 
   add(defId: string, x: number, y: number, rotation = 0): Instance | null {
     if (!this.defsById.has(defId)) return null;
+    this.record();
     const inst: Instance = { uid: this.uid(), defId, x, y, rotation };
     this.instances.push(inst);
     this.selectedUid = inst.uid;
@@ -65,11 +136,13 @@ export class Store {
   update(uid: string, patch: Partial<Pick<Instance, 'x' | 'y' | 'rotation'>>): void {
     const inst = this.get(uid);
     if (!inst) return;
+    this.record(`update:${uid}`);
     Object.assign(inst, patch);
     this.emit();
   }
 
   remove(uid: string): void {
+    this.record();
     this.instances = this.instances.filter((i) => i.uid !== uid);
     if (this.selectedUid === uid) this.selectedUid = null;
     this.emit();
@@ -78,6 +151,7 @@ export class Store {
   clone(uid: string): Instance | null {
     const src = this.get(uid);
     if (!src) return null;
+    this.record();
     const def = this.defsById.get(src.defId);
     const dx = def ? def.size.w * 0.4 + 400 : 600;
     const inst: Instance = {
@@ -100,12 +174,14 @@ export class Store {
   }
 
   setPlot(plot: { outline: Point[]; rotation?: number } | null): void {
+    this.record();
     this.plot = plot ? { outline: plot.outline, rotation: plot.rotation ?? 0 } : null;
     this.emit();
   }
 
   rotatePlot(delta: number): void {
     if (!this.plot) return;
+    this.record('rotatePlot');
     const a = (delta * Math.PI) / 180;
     const cos = Math.cos(a);
     const sin = Math.sin(a);
@@ -132,6 +208,7 @@ export class Store {
   }
 
   setProject(patch: Partial<Project>): void {
+    this.record('setProject');
     Object.assign(this.project, patch);
     this.emit();
   }
@@ -142,6 +219,7 @@ export class Store {
   }
 
   clearAll(): void {
+    this.record();
     this.instances = [];
     this.selectedUid = null;
     this.emit();

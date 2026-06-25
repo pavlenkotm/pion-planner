@@ -6,7 +6,7 @@
 import { jsPDF } from 'jspdf';
 import type { Scene } from './render/scene';
 import type { Store } from './state';
-import { computeStats, equipmentSpec } from './model/stats';
+import { computeStats, equipmentSpec, type SpecRow } from './model/stats';
 import { evaluate, hasConflict } from './model/rules';
 import { buildLayoutDxf } from './dxfExport';
 import { bboxOf } from './geometry/types';
@@ -56,7 +56,13 @@ const SC = 4; // пикселей на миллиметр страницы (A4)
 const PW = 297 * SC;
 const PH = 210 * SC;
 
-async function buildDocumentCanvas(scene: Scene, store: Store, withTable: boolean): Promise<HTMLCanvasElement> {
+interface TablePart {
+  rows: SpecRow[];
+  start: number;
+  grandTotal: number | null; // итог показываем только на последней странице
+}
+
+async function buildDocumentCanvas(scene: Scene, store: Store, table: TablePart | null): Promise<HTMLCanvasElement> {
   try {
     await (document as unknown as { fonts?: { ready: Promise<unknown> } }).fonts?.ready;
   } catch {
@@ -133,9 +139,9 @@ async function buildDocumentCanvas(scene: Scene, store: Store, withTable: boolea
   // — области плана и таблицы —
   const contentTop = top + mm(4);
   const contentBot = PH - mm(14);
-  const tableW = withTable ? mm(96) : 0;
+  const tableW = table ? mm(96) : 0;
   const planX = mm(10);
-  const planW = PW - mm(10) - planX - (withTable ? tableW + mm(6) : 0);
+  const planW = PW - mm(10) - planX - (table ? tableW + mm(6) : 0);
   const planH = contentBot - contentTop;
 
   const fit = Math.min(planW / img.width, planH / img.height);
@@ -168,58 +174,8 @@ async function buildDocumentCanvas(scene: Scene, store: Store, withTable: boolea
   ctx.textBaseline = 'top';
 
   // — таблица спецификации —
-  if (withTable) {
-    const spec = equipmentSpec(store.instances, store.defsById);
-    const tx = PW - mm(10) - tableW;
-    let ty = contentTop;
-    ctx.fillStyle = '#1e293b';
-    ctx.font = `600 ${mm(4.2)}px Poppins, Arial, sans-serif`;
-    ctx.fillText('Спецификация оборудования', tx, ty);
-    ty += mm(8);
-
-    const cols = [
-      { title: '№', x: 0, w: mm(7) },
-      { title: 'Артикул', x: mm(7), w: mm(22) },
-      { title: 'Наименование', x: mm(29), w: mm(52) },
-      { title: 'Кол-во', x: mm(81), w: mm(15) },
-    ];
-    ctx.font = `600 ${mm(2.9)}px "Open Sans", Arial, sans-serif`;
-    ctx.fillStyle = '#64748b';
-    for (const col of cols) ctx.fillText(col.title, tx + col.x, ty);
-    ty += mm(5);
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(tx, ty - mm(1));
-    ctx.lineTo(tx + tableW, ty - mm(1));
-    ctx.stroke();
-
-    ctx.font = `${mm(2.9)}px "Open Sans", Arial, sans-serif`;
-    const rowH = mm(5.4);
-    let total = 0;
-    spec.forEach((row, i) => {
-      ctx.fillStyle = '#1e293b';
-      ctx.fillText(String(i + 1), tx + cols[0].x, ty);
-      ctx.fillText(row.article, tx + cols[1].x, ty);
-      let name = row.name;
-      while (ctx.measureText(name).width > cols[2].w - mm(2) && name.length > 4) name = name.slice(0, -2);
-      if (name !== row.name) name = name.slice(0, -1) + '…';
-      ctx.fillText(name, tx + cols[2].x, ty);
-      ctx.fillText(String(row.count), tx + cols[3].x, ty);
-      total += row.count;
-      ty += rowH;
-    });
-    ty += mm(1);
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.beginPath();
-    ctx.moveTo(tx, ty);
-    ctx.lineTo(tx + tableW, ty);
-    ctx.stroke();
-    ty += mm(3);
-    ctx.font = `600 ${mm(3)}px "Open Sans", Arial, sans-serif`;
-    ctx.fillStyle = '#1e293b';
-    ctx.fillText('Итого изделий:', tx + cols[1].x, ty);
-    ctx.fillText(String(total), tx + cols[3].x, ty);
+  if (table) {
+    drawSpecTable(ctx, mm, table, PW - mm(10) - tableW, contentTop, tableW);
   }
 
   // — подвал —
@@ -233,15 +189,125 @@ async function buildDocumentCanvas(scene: Scene, store: Store, withTable: boolea
   return c;
 }
 
+type Mm = (v: number) => number;
+
+function drawSpecTable(ctx: CanvasRenderingContext2D, mm: Mm, table: TablePart, tx: number, top: number, tableW: number): void {
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  let ty = top;
+  ctx.fillStyle = '#1e293b';
+  ctx.font = `600 ${mm(4.2)}px Poppins, Arial, sans-serif`;
+  ctx.fillText(table.start > 0 ? 'Спецификация (продолжение)' : 'Спецификация оборудования', tx, ty);
+  ty += mm(8);
+
+  const cols = [
+    { title: '№', x: 0 },
+    { title: 'Артикул', x: mm(8) },
+    { title: 'Наименование', x: mm(34) },
+    { title: 'Кол-во', x: tableW - mm(14) },
+  ];
+  const nameW = cols[3].x - cols[2].x - mm(3);
+  ctx.font = `600 ${mm(2.9)}px "Open Sans", Arial, sans-serif`;
+  ctx.fillStyle = '#64748b';
+  for (const col of cols) ctx.fillText(col.title, tx + col.x, ty);
+  ty += mm(5);
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(tx, ty - mm(1));
+  ctx.lineTo(tx + tableW, ty - mm(1));
+  ctx.stroke();
+
+  ctx.font = `${mm(2.9)}px "Open Sans", Arial, sans-serif`;
+  const rowH = mm(5.4);
+  table.rows.forEach((row, i) => {
+    ctx.fillStyle = '#1e293b';
+    ctx.fillText(String(table.start + i + 1), tx + cols[0].x, ty);
+    ctx.fillText(row.article, tx + cols[1].x, ty);
+    let name = row.name;
+    while (ctx.measureText(name).width > nameW && name.length > 4) name = name.slice(0, -2);
+    if (name !== row.name) name += '…';
+    ctx.fillText(name, tx + cols[2].x, ty);
+    ctx.fillText(String(row.count), tx + cols[3].x, ty);
+    ty += rowH;
+  });
+
+  if (table.grandTotal !== null) {
+    ty += mm(1);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(tx + tableW, ty);
+    ctx.stroke();
+    ty += mm(3);
+    ctx.font = `600 ${mm(3)}px "Open Sans", Arial, sans-serif`;
+    ctx.fillStyle = '#1e293b';
+    ctx.fillText('Итого изделий:', tx + cols[1].x, ty);
+    ctx.fillText(String(table.grandTotal), tx + cols[3].x, ty);
+  }
+}
+
+// страница-продолжение спецификации (без плана)
+function buildSpecPage(store: Store, table: TablePart, pageNum: number, pages: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = PW;
+  c.height = PH;
+  const ctx = c.getContext('2d')!;
+  const mm: Mm = (v) => v * SC;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, PW, PH);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#1e293b';
+  ctx.font = `700 ${mm(6.5)}px Poppins, Arial, sans-serif`;
+  ctx.fillText(store.project.name || 'План расстановки оборудования', mm(10), mm(9));
+  const top = mm(24);
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(mm(10), top);
+  ctx.lineTo(PW - mm(10), top);
+  ctx.stroke();
+
+  drawSpecTable(ctx, mm, table, mm(10), top + mm(4), PW - mm(20));
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = `${mm(2.6)}px "Open Sans", Arial, sans-serif`;
+  ctx.fillText('ООО ПИОН · планировщик детской площадки', mm(10), PH - mm(10));
+  ctx.textAlign = 'right';
+  ctx.fillText(`Страница ${pageNum} из ${pages} · pavlenkotm`, PW - mm(10), PH - mm(10));
+  ctx.textAlign = 'left';
+  return c;
+}
+
 export async function exportPng(scene: Scene, store: Store): Promise<void> {
-  const canvas = await buildDocumentCanvas(scene, store, false);
+  const canvas = await buildDocumentCanvas(scene, store, null);
   download(canvas.toDataURL('image/png'), `${safeName(store.project.name)}-${stamp()}.png`);
 }
 
 export async function exportPdf(scene: Scene, store: Store): Promise<void> {
-  const canvas = await buildDocumentCanvas(scene, store, true);
+  const spec = equipmentSpec(store.instances, store.defsById);
+  const grand = spec.reduce((s, r) => s + r.count, 0);
+  const ROWS_P1 = 22;
+  const ROWS_PN = 32;
+  const chunks: SpecRow[][] = [];
+  if (spec.length <= ROWS_P1) {
+    chunks.push(spec);
+  } else {
+    chunks.push(spec.slice(0, ROWS_P1));
+    for (let i = ROWS_P1; i < spec.length; i += ROWS_PN) chunks.push(spec.slice(i, i + ROWS_PN));
+  }
+
   const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-  pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 297, 210);
+  let start = 0;
+  for (let pi = 0; pi < chunks.length; pi++) {
+    const part: TablePart = { rows: chunks[pi], start, grandTotal: pi === chunks.length - 1 ? grand : null };
+    const canvas = pi === 0 ? await buildDocumentCanvas(scene, store, part) : buildSpecPage(store, part, pi + 1, chunks.length);
+    if (pi > 0) pdf.addPage();
+    pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 297, 210);
+    start += chunks[pi].length;
+  }
   pdf.save(`${safeName(store.project.name)}-${stamp()}.pdf`);
 }
 
