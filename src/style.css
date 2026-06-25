@@ -1,38 +1,40 @@
 /* Тема и вёрстка планировщика ПИОН.
-   Стиль — швейцарский минимализм: индустриальный серый + safety-orange.
+   Оформление повторяет фирменный стиль сайта pion.com.ru:
+   голубой акцент #00b2ff, графитовый текст, шрифты Century Gothic / Open Sans,
+   крупное скругление. Цвета CAD-холста (оранжевая графика) сохранены.
    автор: pavlenkotm */
 
-@import url('https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&family=Open+Sans:wght@400;500;600;700&display=swap');
 
 :root {
-  --font-head: 'Poppins', 'Segoe UI', system-ui, sans-serif;
+  --font-head: 'Century Gothic', 'Jost', 'Segoe UI', system-ui, sans-serif;
   --font-body: 'Open Sans', 'Segoe UI', system-ui, sans-serif;
 
-  --bg: #f1f5f9;
+  --bg: #f4f6f8;
   --panel: #ffffff;
-  --panel-2: #f8fafc;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
+  --panel-2: #f6f8fa;
+  --border: #dcdfe5;
+  --border-strong: #c1c8d1;
 
-  --text: #1e293b;
-  --text-muted: #64748b;
-  --text-soft: #94a3b8;
+  --text: #23282f;
+  --text-muted: #4a5464;
+  --text-soft: #6c7a86;
 
-  --accent: #f97316;
-  --accent-600: #ea580c;
-  --accent-soft: rgba(249, 115, 22, 0.1);
+  --accent: #00b2ff;
+  --accent-600: #0095db;
+  --accent-soft: rgba(0, 178, 255, 0.1);
 
-  --blue: #3b82f6;
+  --blue: #00b2ff;
   --danger: #e4493b;
   --danger-soft: rgba(228, 73, 59, 0.12);
   --ok: #16a34a;
 
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
-  --shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+  --shadow-sm: 0 1px 2px rgba(35, 40, 47, 0.06);
+  --shadow: 0 8px 28px rgba(35, 40, 47, 0.1);
 
-  --r-sm: 6px;
-  --r: 10px;
-  --r-lg: 14px;
+  --r-sm: 8px;
+  --r: 14px;
+  --r-lg: 18px;
 
   --sidebar-w: 264px;
   --props-w: 280px;

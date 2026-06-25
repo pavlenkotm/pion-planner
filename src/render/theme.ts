@@ -4,7 +4,7 @@
 export const COLORS = {
   equipment: '#e2562b',
   equipmentConflict: '#e4493b',
-  selection: '#f97316',
+  selection: '#00b2ff',
 
   zoneFill: 'rgba(99, 162, 207, 0.14)',
   zoneStroke: '#6ba4cf',
