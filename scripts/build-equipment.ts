@@ -6,10 +6,10 @@ import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { parseDxf, decodeDxf } from '../src/dxf/parser';
-import { flattenEntities, type FlatPath } from '../src/dxf/flatten';
+import { flattenEntities, simplify, type FlatPath } from '../src/dxf/flatten';
 import { classifyLayer, isCollisionZone } from '../src/model/layers';
 import { convexHull } from '../src/geometry/polygon';
-import { chainRings } from '../src/geometry/rings';
+import { chainRings, chainLoops, isClosedLoop } from '../src/geometry/rings';
 import { bboxOf } from '../src/geometry/types';
 import type { Point } from '../src/geometry/types';
 import type { DefPath, DefZone, DisplayZone, EquipmentDef, LayerKind } from '../src/model/types';
@@ -19,6 +19,27 @@ const SOURCE = join(HERE, '..', 'source');
 const OUT = join(HERE, '..', 'src', 'data', 'equipment.json');
 
 const SIMPLIFY_TOL = 3; // мм
+const RENDER_BUDGET = 2500; // целевой потолок точек отрисовки тела на модель
+const RENDER_TOL_MAX = 40; // мм, предел упрощения отрисовки
+
+// Сжатие отрисовки тела: исходные DXF часто «взрывают» кривые на тысячи
+// отрезков по 2 точки. Склеиваем их по общим концам в непрерывные ломаные и
+// прорежаем RDP; у больших моделей допуск растёт, пока не уложимся в бюджет.
+// Геометрия коллизий (силуэт, кольца зон) этим не затрагивается.
+function compactBodyRender(segs: Point[][], layer: string): DefPath[] {
+  if (!segs.length) return [];
+  const chains = chainLoops(segs, 1.5);
+  const total = (chs: Point[][]): number => chs.reduce((s, c) => s + c.length, 0);
+  let tol = SIMPLIFY_TOL;
+  let out = chains.map((c) => simplify(c, tol));
+  while (total(out) > RENDER_BUDGET && tol < RENDER_TOL_MAX) {
+    tol = Math.round(tol * 1.7);
+    out = chains.map((c) => simplify(c, tol));
+  }
+  return out
+    .filter((c) => c.length >= 2)
+    .map((c) => ({ kind: 'body' as LayerKind, layer, points: c, closed: isClosedLoop(c, 1.5) }));
+}
 
 function categoryFor(name: string, zoneKinds: Set<LayerKind>): string {
   if (zoneKinds.has('fz-swing')) return 'Качели';
@@ -79,6 +100,13 @@ function buildDef(file: string): EquipmentDef {
     }
   }
 
+  // отрисовка тела — склеенная и прорежённая; зоны в render оставляем как есть,
+  // их читает экспорт DXF (по слоям). Силуэт и кольца коллизий не трогаем.
+  const bodyLayer = render.find((p) => p.kind === 'body')?.layer ?? '0';
+  const bodySegsForRender = render.filter((p) => p.kind === 'body').map((p) => p.points);
+  const nonBodyRender = render.filter((p) => p.kind !== 'body');
+  const renderOut: DefPath[] = [...compactBodyRender(bodySegsForRender, bodyLayer), ...nonBodyRender];
+
   const roundRings = (rings: Point[][]): Point[][] => rings.map((r) => r.map(round));
 
   const zones: DefZone[] = [];
@@ -113,7 +141,7 @@ function buildDef(file: string): EquipmentDef {
     name,
     category: categoryFor(name, zoneKinds),
     size,
-    render,
+    render: renderOut,
     body,
     zones,
     displayZones,
